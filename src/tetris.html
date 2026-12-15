@@ -3,7 +3,10 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Тетрис</title>
 <style>
 :root { --g: #00e000; --y: #ffd830; --ink: #e8f0e0; }
@@ -55,6 +58,7 @@ button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-c
     <button id="toMenu" title="Esc">Меню</button>
   </div>
 </div>
+<script>/*TOUCH*/</script>
 <script>/*BK*/</script>
 <script>/*AUDIO*/</script>
 <script>/*TETRIS*/</script>
@@ -68,6 +72,10 @@ let save = { ...DEF };
 try { save = { ...DEF, ...JSON.parse(localStorage.getItem('tetris') || '{}') }; } catch {}
 const store = () => { try { localStorage.setItem('tetris', JSON.stringify(save)); } catch {} };
 if (location.protocol.startsWith('http')) $('home').hidden = false;
+Touch.setup({ layouts: {
+  kid: { pad: 4, keys: [{ label: 'пауза', code: 'KeyP' }], buttons: [[{ label: '⟲', code: 'KeyZ' }, { label: '⟳', code: 'ArrowUp', cls: 'big' }, { label: 'вниз!', code: 'Space', cls: 'big' }]] },
+  classic: { pad: 4, keys: [{ label: 'Ввод', code: 'Enter' }, { label: 'N', code: 'KeyN' }, { label: '5', code: 'Digit5' }, { label: 'A', code: 'KeyA' }, { label: '⌫', code: 'Backspace' }],
+    buttons: [[{ label: '⟳', code: 'Space', cls: 'big' }]] } } });
 
 const audio = BKAudio(() => save.sound);
 const bkView = TetrisView.BKView($('bk'), ROMS.monitor), hdC = $('hd'), hdView = TetrisView.HDView(hdC);
@@ -106,6 +114,7 @@ function classic() {
 }
 function menu() { mode = 'menu'; emu = null; if (!game) game = new Tetris({ kid: true, seed: 1 }); show('menu'); describe(); setTimeout(() => $('play').focus(), 50); }
 function describe() {
+  Touch.use(mode === 'menu' ? null : mode);
   $('hdBtn').hidden = mode === 'classic'; $('music').hidden = mode === 'classic'; $('toMenu').hidden = mode === 'menu';
   $('hdBtn').setAttribute('aria-pressed', save.hd); $('music').setAttribute('aria-pressed', save.music); $('sound').setAttribute('aria-pressed', save.sound);
   hdC.classList.toggle('off', !save.hd || mode === 'classic');

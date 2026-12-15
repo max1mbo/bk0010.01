@@ -3,7 +3,10 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Клад</title>
 <style>
 :root { --g: #00e000; --r: #ff3020; --b: #4060ff; --y: #ffd830; --ink: #e8f0e0; }
@@ -78,6 +81,7 @@ kbd { font: inherit; color: var(--y); }
     <button id="toMenu" title="Esc">Меню</button>
   </div>
 </div>
+<script>/*TOUCH*/</script>
 <script>/*BK*/</script>
 <script>/*AUDIO*/</script>
 <script>/*KLAD*/</script>
@@ -88,6 +92,10 @@ const ROMS64 = /*ROMS*/{};
 const ROMS = Object.fromEntries(Object.entries(ROMS64).map(([k, s]) => [k, Uint8Array.from(atob(s), c => c.charCodeAt(0))]));
 const $ = id => document.getElementById(id), { GAMES, LESSONS, T } = Klad;
 if (location.protocol.startsWith('http')) $('home').hidden = false;
+Touch.setup({ ar: 1.484, layouts: {
+  kid: { pad: 8, buttons: [[{ label: '◀ огонь', code: 'KeyZ' }, { label: 'огонь ▶', code: 'KeyX' }], [{ label: 'Огонь', code: 'Space', cls: 'big' }]] },
+  classic: { pad: 8, keys: [{ label: 'Ввод', code: 'Enter' }, { label: '1', code: 'Digit1' }, { label: '2', code: 'Digit2' }, { label: '3', code: 'Digit3' }, { label: '4', code: 'Digit4' }, { label: 'СТОП', code: 'KeyN' }],
+    buttons: [[{ label: '◀ огонь', code: 'KeyZ', cls: 'big' }, { label: 'огонь ▶', code: 'KeyX', cls: 'big' }]] } } });
 
 // ---- сохранение ----
 const DEF = { game: 'school', level: 1, done: {}, sleep: true, speed: 4, sound: true, hint: true, hd: true };
@@ -112,6 +120,7 @@ function boot(m) {
 function hidePanels() { for (const p of ['menu', 'levels', 'msg']) $(p).hidden = true; }
 function describe() {
   const kid = mode === 'kid';
+  Touch.use(mode === 'title' ? null : mode);
   for (const id of ['hint', 'again']) $(id).hidden = !kid;
   $('toMenu').hidden = mode === 'title';
   $('hint').setAttribute('aria-pressed', save.hint); $('sound').setAttribute('aria-pressed', save.sound);

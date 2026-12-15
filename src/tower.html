@@ -3,7 +3,10 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Башня</title>
 <style>
 :root { --g: #00e000; --y: #ffd830; --ink: #e8f0e0; }
@@ -58,6 +61,7 @@ button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-c
     <button id="toMenu" title="Esc">Меню</button>
   </div>
 </div>
+<script>/*TOUCH*/</script>
 <script>/*AUDIO*/</script>
 <script>/*TOWER*/</script>
 <script>/*VIEW*/</script>
@@ -70,6 +74,7 @@ let save = { ...DEF };
 try { save = { ...DEF, ...JSON.parse(localStorage.getItem('tower') || '{}') }; } catch {}
 const store = () => { try { localStorage.setItem('tower', JSON.stringify(save)); } catch {} };
 if (location.protocol.startsWith('http')) $('home').hidden = false;
+Touch.setup({ layouts: { play: { pad: 4, buttons: [[{ label: 'снежок', code: 'KeyX' }], [{ label: 'прыжок', code: 'Space', cls: 'big' }]] } } });
 
 const audio = BKAudio(() => save.sound);
 const bkView = TowerView.BKView($('bk'), ROMS.monitor), hdC = $('hd'), hdView = TowerView.HDView(hdC);
@@ -102,6 +107,7 @@ function menu() {
   setTimeout(() => $('play').focus(), 50);
 }
 function describe() {
+  Touch.use(mode === 'play' ? 'play' : null);
   for (const id of ['hintBtn', 'restart', 'toMenu']) $(id).hidden = mode === 'menu';
   $('hdBtn').setAttribute('aria-pressed', save.hd); $('sound').setAttribute('aria-pressed', save.sound); $('hintBtn').setAttribute('aria-pressed', hint);
   hdC.classList.toggle('off', !save.hd);
