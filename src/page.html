@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Клад</title>
+<style>
+:root { --g: #00e000; --r: #ff3020; --b: #4060ff; --y: #ffd830; --ink: #e8f0e0; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: #000; color: var(--ink); overflow: hidden;
+  font: 18px/1.35 "PT Mono", Menlo, Consolas, monospace; }
+#app { height: 100%; display: grid; grid-template-rows: 1fr auto; justify-items: center; }
+#stage { position: relative; align-self: center; width: min(100vw, calc((100vh - 64px) * 1.484)); aspect-ratio: 1.484; }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#screen { image-rendering: pixelated; }
+#hd { transition: clip-path .7s cubic-bezier(.6,0,.2,1); clip-path: inset(0 0 0 0); }
+#hd.off { clip-path: inset(0 100% 0 0); }
+@media (prefers-reduced-motion: reduce) { #hd { transition: none; } }
+#bar { width: 100%; min-height: 64px; padding: 10px 20px; display: flex; gap: 10px; align-items: center; }
+#where { flex: 1; min-width: 0; } #where b { color: var(--y); font-weight: normal; }
+button { font: inherit; color: var(--ink); background: #101810; border: 2px solid #3a5a3a; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+button:hover { border-color: var(--g); }
+button:focus-visible { outline: 3px solid var(--y); outline-offset: 2px; }
+button[aria-pressed=true] { background: var(--g); border-color: var(--g); color: #001800; }
+button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-color: var(--g); color: #001800; }
+button.big:hover { background: #40ff40; }
+.panel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  background: rgba(0,0,0,.86); text-align: center; overflow: auto; padding: 20px; }
+.panel[hidden] { display: none; }
+#menu { justify-content: flex-end; background: linear-gradient(transparent 55%, #000 78%); padding-bottom: 3%; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
+#levels { justify-content: flex-start; background: #000; gap: 14px; }
+#levels h2, #msg h2 { margin: 0; font-weight: normal; color: var(--y); }
+.pack { display: grid; grid-template-columns: 250px 1fr; gap: 12px; width: 100%; max-width: 940px; text-align: left; align-items: center; }
+.pack .nums { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+.pack .nums button { padding: 4px 0; }
+.opt { display: grid; grid-template-columns: 250px 1fr; gap: 12px; width: 100%; max-width: 940px; text-align: left; align-items: center; }
+.opt .row { justify-content: flex-start; }
+#msg h2 { font-size: 44px; } #msg p { margin: 0; font-size: 22px; max-width: 30em; }
+#hintline { position: absolute; left: 0; right: 0; bottom: 0.5%; text-align: center; color: var(--y); font-size: clamp(16px, 2.6vh, 26px); pointer-events: none; }
+kbd { font: inherit; color: var(--y); }
+@media (max-width: 760px) { .pack, .opt { grid-template-columns: 1fr; } #where { display: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="screen" width="256" height="230"></canvas>
+    <canvas id="hd"></canvas>
+    <canvas id="glow"></canvas>
+    <div id="hintline" aria-live="polite"></div>
+    <div id="menu" class="panel">
+      <button class="big" id="play">Играть</button>
+      <div class="row">
+        <button id="openLevels">Уровни и настройки</button>
+        <button id="classic">Как в 1987</button>
+        <a id="home" href="../" hidden style="font:inherit;color:inherit;background:#101810;border:2px solid #3a5a3a;border-radius:6px;padding:7px 14px;text-decoration:none">Все игры</a>
+      </div>
+    </div>
+    <div id="levels" class="panel" hidden>
+      <h2>Выбери уровень</h2>
+      <div class="opt"><span>Человечки</span><div class="row" data-opt="sleep">
+        <button data-v="true">спят</button><button data-v="false">ходят</button></div></div>
+      <div class="opt"><span>Скорость</span><div class="row" data-opt="speed">
+        <button data-v="4">медленно</button><button data-v="3">шагом</button><button data-v="2">быстро</button><button data-v="1">очень быстро</button></div></div>
+      <div id="packs" style="display:contents"></div>
+      <button id="closeLevels">Назад</button>
+    </div>
+    <div id="msg" class="panel" hidden><h2></h2><p></p><button class="big" id="msgBtn">Дальше</button></div>
+  </div>
+  <div id="bar">
+    <span id="where"></span>
+    <button id="hdBtn" title="G">HD</button>
+    <button id="hint" title="H">Подсказка</button>
+    <button id="again" title="R">Сначала</button>
+    <button id="sound" title="M">Звук</button>
+    <button id="toMenu" title="Esc">Меню</button>
+  </div>
+</div>
+<script>/*BK*/</script>
+<script>/*AUDIO*/</script>
+<script>/*KLAD*/</script>
+<script>/*HD*/</script>
+<script>
+'use strict';
+const ROMS64 = /*ROMS*/{};
+const ROMS = Object.fromEntries(Object.entries(ROMS64).map(([k, s]) => [k, Uint8Array.from(atob(s), c => c.charCodeAt(0))]));
+const $ = id => document.getElementById(id), { GAMES, LESSONS, T } = Klad;
+if (location.protocol.startsWith('http')) $('home').hidden = false;
+
+// ---- сохранение ----
+const DEF = { game: 'school', level: 1, done: {}, sleep: true, speed: 4, sound: true, hint: true, hd: true };
+let save = { ...DEF };
+try { save = { ...DEF, ...JSON.parse(localStorage.getItem('klad') || '{}') }; } catch {}
+if (!GAMES[save.game]) save = { ...DEF };
+const store = () => { try { localStorage.setItem('klad', JSON.stringify(save)); } catch {} };
+
+// ---- состояние ----
+let bk, mode = 'title';            // title | kid | classic
+let paused = false, shown = 1, baseLives = 5, won = false, facing = 'right';
+
+function boot(m) {
+  mode = m; input.clear(); won = false; paused = false; hidePanels();
+  if (m === 'kid') {
+    bk = Klad.start(ROMS, save.game, { level: save.level, speed: save.speed, sleep: save.sleep });
+    baseLives = Klad.lives(bk); shown = save.level;
+  } else { bk = BK.boot(ROMS.monitor, ROMS.klad1); if (m === 'title') { bk.run(BK.CPU_HZ * 2); $('menu').hidden = false; } }
+  bk.onSpeaker = audio.toggle; audio.reset(bk); describe();
+  if (m === 'title') $('play').focus(); else document.activeElement.blur();
+}
+function hidePanels() { for (const p of ['menu', 'levels', 'msg']) $(p).hidden = true; }
+function describe() {
+  const kid = mode === 'kid';
+  for (const id of ['hint', 'again']) $(id).hidden = !kid;
+  $('toMenu').hidden = mode === 'title';
+  $('hint').setAttribute('aria-pressed', save.hint); $('sound').setAttribute('aria-pressed', save.sound);
+  $('hdBtn').setAttribute('aria-pressed', save.hd); $('hd').classList.toggle('off', !save.hd);
+  $('where').innerHTML = kid ? `${GAMES[save.game].title} · уровень <b>${save.level}</b> из ${GAMES[save.game].levels}`
+    : mode === 'classic' ? 'Оригинал 1987 года: <kbd>Enter</kbd>, скорость <kbd>1-4</kbd>, стрелки, огонь <kbd>Z</kbd> <kbd>X</kbd>'
+    : 'Стрелки или <kbd>I J K L</kbd> - ходить, <kbd>пробел</kbd> - стрелять, <kbd>G</kbd> - старая и новая картинка';
+}
+function message(title, text, btn, then) {
+  paused = true; input.clear(); $('msg').hidden = false;
+  $('msg').querySelector('h2').textContent = title; $('msg').querySelector('p').textContent = text;
+  $('msgBtn').textContent = btn; $('msgBtn').onclick = then; setTimeout(() => $('msgBtn').focus(), 400);
+}
+
+// ---- ввод ----
+const MOVE = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyJ: 'left', KeyL: 'right', KeyI: 'up', KeyK: 'down' };
+const FIRE = { KeyZ: 'rus', KeyA: 'rus', KeyX: 'lat', KeyD: 'lat' };
+const input = {
+  held: [], latch: null, until: 0, last: null,
+  clear() { this.held = []; this.latch = this.last = null; },
+  down(id, code, min) {
+    this.held = this.held.filter(h => h.id !== id); this.held.push({ id, code });
+    if (this.latch !== null && this.until > bk.cycles && this.fire) return;   // не прерывать выстрел
+    this.latch = code; this.until = bk.cycles + min * BK.CPU_HZ; this.fire = min > 0.2; this.last = null;
+  },
+  up(id) { this.held = this.held.filter(h => h.id !== id); },
+  apply() {
+    if (this.latch !== null && bk.cycles >= this.until) this.latch = null;
+    const top = this.held[this.held.length - 1];
+    let code = this.latch ?? (top ? top.code : null);
+    // Детям: если зажаты две стрелки, сворачиваем на лестницу, как только это возможно.
+    if (mode === 'kid' && !(this.latch !== null && this.fire) && this.held.length > 1) {
+      const turn = this.held.find(h => Klad.canClimb(bk, h.code)), side = this.held.findLast(h => h.code === BK.KEY.left || h.code === BK.KEY.right);
+      if (turn) code = turn.code; else if (side) code = side.code;
+    }
+    bk.keyDown = code !== null;
+    if (code !== null && code !== this.last) bk.key(code);
+    this.last = code;
+  }
+};
+// Сколько держать огонь, чтобы стенка прогорела, для скоростей 1..4.
+const BURN = [0, 0.32, 0.4, 0.5, 0.68];
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  audio.wake();
+  if (e.code === 'Escape') {
+    if (!$('levels').hidden) closeLevels(); else if (mode !== 'title') boot('title');
+    return;
+  }
+  if (e.code === 'KeyG' && !e.repeat) return $('hdBtn').click();
+  if (mode === 'title' || paused) return;
+  const c = e.code;
+  if (MOVE[c] || FIRE[c] || c === 'Space') e.preventDefault();
+  if (e.repeat) return;
+  if (MOVE[c]) {
+    if (MOVE[c] === 'left' || MOVE[c] === 'right') facing = MOVE[c];
+    return input.down(c, BK.KEY[MOVE[c]], 0.1);
+  }
+  const shot = FIRE[c] || (c === 'Space' && (facing === 'left' ? 'rus' : 'lat'));
+  if (shot) return input.down(c, BK.KEY[shot], mode === 'kid' ? BURN[save.speed] : 0.1);
+  if (mode === 'classic') {
+    const raw = c === 'Enter' ? 0o12 : /^(Digit|Numpad)[1-4]$/.test(c) ? 48 + +c.slice(-1) : c === 'KeyN' ? 3 : 0;
+    if (raw) { e.preventDefault(); input.down(c, raw, 0.1); }
+    return;
+  }
+  if (c === 'KeyH') $('hint').click();
+  if (c === 'KeyR') restart();
+  if (c === 'KeyM') $('sound').click();
+});
+addEventListener('keyup', e => input.up(e.code));
+addEventListener('blur', () => input.clear());
+
+// ---- звук: пищалка БК ----
+const audio = BKAudio(() => save.sound);
+
+// ---- экран ----
+const TOP = 10, ROWS = 230, PAL = new Uint32Array([0xff000000, 0xffff6040, 0xff00e000, 0xff2030ff]);
+const scr = $('screen').getContext('2d'), frame = new Uint32Array(65536), img = scr.createImageData(256, ROWS), px = new Uint32Array(img.data.buffer);
+const glow = $('glow'), gc = glow.getContext('2d');
+function ring(cells, color, t) {
+  const sx = glow.width / 256, sy = glow.height / ROWS, k = 1 + 0.25 * Math.sin(t / 180);
+  gc.strokeStyle = color; gc.lineWidth = sy * 1.2;
+  for (const [r, c] of cells) { gc.beginPath(); gc.ellipse((c * 8 + 4) * sx, (r * 8 + 52 - TOP) * sy, 9 * k * sy, 9 * k * sy, 0, 0, 7); gc.stroke(); }
+}
+const hdC = $('hd'), hd = HD.create(hdC);
+let hdUntil = 0;
+function drawHD(t) {
+  if (!save.hd && t > hdUntil) return;
+  // Больше 2048 точек в ширину глаз не различит, а рисовать дольше.
+  const w = Math.min(2048, Math.round(hdC.clientWidth * devicePixelRatio)), h = Math.round(w / 1.484);
+  if (hdC.width !== w || hdC.height !== h) { hdC.width = w; hdC.height = h; }
+  const kid = mode === 'kid';
+  hd.draw(bk, t, { playing: kid, id: kid ? save.game : mode, title: kid ? `${GAMES[save.game].title} · ${save.level}` : '' });
+}
+function draw(t) {
+  drawHD(t);
+  bk.render(frame, PAL); px.set(frame.subarray(TOP * 256, (TOP + ROWS) * 256)); scr.putImageData(img, 0, 0);
+  const w = Math.round(glow.clientWidth * devicePixelRatio), h = Math.round(glow.clientHeight * devicePixelRatio);
+  if (glow.width !== w || glow.height !== h) { glow.width = w; glow.height = h; } else gc.clearRect(0, 0, w, h);
+  let line = '';
+  if (mode === 'kid' && !paused) {
+    if (save.game === 'school') line = LESSONS[save.level - 1]?.hint || '';
+    if (save.hint) {
+      const key = Klad.find(bk, T.key), chests = Klad.find(bk, T.chest), all = save.game === 'klad2' || save.game === 'klad3';
+      if (key.length) { ring(key, '#ffd830', t); line ||= 'Жёлтый кружок - здесь ключ от синей двери'; }
+      else if (all && chests.length) { if (chests.length < 6) ring(chests, '#ffd830', t); line ||= `Собери все клады! Осталось: ${chests.length}`; }
+      else { ring(Klad.find(bk, T.exit), '#40ff40', t); line ||= 'Зелёный кружок - выход'; }
+    }
+  }
+  if ($('hintline').textContent !== line) $('hintline').textContent = line;
+}
+
+// ---- ход игры в детском режиме ----
+function rules() {
+  const n = Klad.level(bk), last = GAMES[save.game].levels, [r, c] = Klad.hero(bk);
+  const onExit = bk.mem[Klad.A.MAP + (r * 32 + c) * 2] === T.exit;
+  // В финале оригинал сам меняет попытки на очки - не мешаем ему досчитать.
+  if (!(n === last && onExit) && Klad.lives(bk) < baseLives) Klad.setLives(bk, baseLives);
+  if (n > shown) {
+    (save.done[save.game] ||= [])[shown - 1] = 1;
+    if (n > last) return finish();
+    shown = save.level = n; store(); describe();
+  } else if (n === last && onExit && Klad.lives(bk) === 0 && !won) { (save.done[save.game] ||= [])[n - 1] = 1; finish(); }
+}
+function finish() {
+  won = true; const school = save.game === 'school', next = GAMES[save.game].next;
+  if (next) { save.game = next; save.level = 1; } else save.level = 1;
+  store();
+  message(school ? 'Молодец!' : 'Победа!', school ? 'Ты всему научилась. Теперь - настоящий «Клад»!' : next ? `Все 20 лабиринтов пройдены! Дальше - «${GAMES[next].title}».` : 'Ты прошла все 80 лабиринтов!', 'Дальше', () => boot('kid'));
+}
+function restart() { if (mode !== 'kid' || paused) return; input.clear(); Klad.jump(bk, save.level); }
+
+// ---- меню ----
+$('play').onclick = () => { audio.wake(); boot('kid'); };
+$('classic').onclick = () => { audio.wake(); boot('classic'); };
+$('toMenu').onclick = () => boot('title');
+$('again').onclick = e => { e.currentTarget.blur(); restart(); };
+$('hint').onclick = e => { save.hint = !save.hint; store(); describe(); e.currentTarget.blur(); };
+$('hdBtn').onclick = e => { save.hd = !save.hd; hdUntil = performance.now() + 900; store(); describe(); e.currentTarget.blur(); };
+$('sound').onclick = e => { save.sound = !save.sound; store(); describe(); audio.wake(); e.currentTarget.blur(); };
+$('closeLevels').onclick = closeLevels;
+function closeLevels() { $('levels').hidden = true; $('openLevels').focus(); }
+function drawOpts() {
+  document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b =>
+    b.setAttribute('aria-pressed', String(save[g.dataset.opt]) === b.dataset.v)));
+}
+document.querySelectorAll('[data-opt] button').forEach(b => b.onclick = () => {
+  save[b.parentElement.dataset.opt] = JSON.parse(b.dataset.v); store(); drawOpts();
+});
+$('openLevels').onclick = () => {
+  $('packs').replaceChildren(...Object.entries(GAMES).map(([id, g]) => {
+    const row = document.createElement('div'), nums = document.createElement('div');
+    row.className = 'pack'; nums.className = 'nums';
+    for (let n = 1; n <= g.levels; n++) {
+      const b = document.createElement('button'), done = save.done[id]?.[n - 1];
+      b.textContent = n; b.setAttribute('aria-pressed', !!done); b.setAttribute('aria-label', `${g.title}, уровень ${n}${done ? ', пройден' : ''}`);
+      b.onclick = () => { save.game = id; save.level = n; store(); audio.wake(); boot('kid'); };
+      nums.append(b);
+    }
+    const t = document.createElement('span'); t.textContent = g.title; row.append(t, nums); return row;
+  }));
+  drawOpts(); $('levels').hidden = false;
+};
+
+// ---- главный цикл ----
+let prev = 0;
+function tick(t) {
+  const dt = Math.min(0.05, (t - prev) / 1000); prev = t;
+  if (!paused && dt > 0) {
+    // мелкими шагами, чтобы клавиши и попытки обрабатывались вовремя
+    for (let left = dt * BK.CPU_HZ; left > 0 && !paused; left -= 30000) {
+      input.apply(); bk.run(Math.min(left, 30000)); if (mode === 'kid') rules();
+    }
+    audio.flush(bk.cycles);
+  }
+  draw(t); requestAnimationFrame(tick);
+}
+boot('title'); requestAnimationFrame(tick);
+</script>
+</body>
+</html>

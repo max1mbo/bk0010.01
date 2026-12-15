@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тетрис</title>
+<style>
+:root { --g: #00e000; --y: #ffd830; --ink: #e8f0e0; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: #000; color: var(--ink); overflow: hidden; font: 18px/1.35 "PT Mono", Menlo, Consolas, monospace; }
+#app { height: 100%; display: grid; grid-template-rows: 1fr auto; justify-items: center; }
+#stage { position: relative; align-self: center; width: min(100vw, calc((100vh - 64px) * 4 / 3)); aspect-ratio: 4 / 3; }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#bk { image-rendering: pixelated; }
+#hd { transition: clip-path .7s cubic-bezier(.6,0,.2,1); clip-path: inset(0 0 0 0); }
+#hd.off { clip-path: inset(0 100% 0 0); }
+@media (prefers-reduced-motion: reduce) { #hd { transition: none; } }
+#bar { width: 100%; min-height: 64px; padding: 10px 20px; display: flex; gap: 10px; align-items: center; }
+#where { flex: 1; min-width: 0; }
+kbd { font: inherit; color: var(--y); }
+button, a.btn { font: inherit; color: var(--ink); background: #101810; border: 2px solid #3a5a3a; border-radius: 6px; padding: 7px 14px; cursor: pointer; text-decoration: none; }
+button:hover, a.btn:hover { border-color: var(--g); }
+button:focus-visible, a.btn:focus-visible { outline: 3px solid var(--y); outline-offset: 2px; }
+button[aria-pressed=true] { background: var(--g); border-color: var(--g); color: #001800; }
+button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-color: var(--g); color: #001800; }
+.panel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(0,0,0,.8); text-align: center; padding: 20px; }
+.panel[hidden] { display: none; }
+.panel h1 { margin: 0; font-size: 64px; color: #ff4030; letter-spacing: .12em; font-weight: normal; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.opt { display: flex; gap: 10px; align-items: center; }
+@media (max-width: 760px) { #where { display: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="bk"></canvas>
+    <canvas id="hd"></canvas>
+    <div id="menu" class="panel">
+      <h1>ТЕТРИС</h1>
+      <button class="big" id="play">Играть</button>
+      <div class="row opt">Скорость: <span class="row" data-opt="slow"><button data-v="true">медленно</button><button data-v="false">обычно</button></span></div>
+      <div class="row opt">Тень фигуры: <span class="row" data-opt="ghost"><button data-v="true">есть</button><button data-v="false">нет</button></span></div>
+      <div class="row"><button id="classic">Как в 1987</button><a class="btn" id="home" href="../" hidden>Все игры</a></div>
+    </div>
+    <div id="pause" class="panel" hidden><h1>ПАУЗА</h1><button class="big" id="resume">Дальше</button></div>
+    <div id="over" class="panel" hidden><h1>КОНЕЦ</h1><p id="overText"></p><button class="big" id="again">Ещё раз</button></div>
+  </div>
+  <div id="bar">
+    <span id="where"></span>
+    <button id="hdBtn" title="G">HD</button>
+    <button id="music" title="M">Музыка</button>
+    <button id="sound" title="S">Звук</button>
+    <button id="toMenu" title="Esc">Меню</button>
+  </div>
+</div>
+<script>/*BK*/</script>
+<script>/*AUDIO*/</script>
+<script>/*TETRIS*/</script>
+<script>/*VIEW*/</script>
+<script>
+'use strict';
+const ROMS = Object.fromEntries(Object.entries(/*ROMS*/{}).map(([k, s]) => [k, Uint8Array.from(atob(s), c => c.charCodeAt(0))]));
+const $ = id => document.getElementById(id);
+const DEF = { hd: true, sound: true, music: true, ghost: true, slow: true, best: 0 };
+let save = { ...DEF };
+try { save = { ...DEF, ...JSON.parse(localStorage.getItem('tetris') || '{}') }; } catch {}
+const store = () => { try { localStorage.setItem('tetris', JSON.stringify(save)); } catch {} };
+if (location.protocol.startsWith('http')) $('home').hidden = false;
+
+const audio = BKAudio(() => save.sound);
+const bkView = TetrisView.BKView($('bk'), ROMS.monitor), hdC = $('hd'), hdView = TetrisView.HDView(hdC);
+let mode = 'menu', game = null, emu = null, paused = false, hdUntil = 0;
+
+// ---- музыка: «Коробейники» прямоугольной волной, как пищалка ----
+const N = n => 440 * Math.pow(2, (n - 69) / 12);
+const TUNE = [[76, 2], [71, 1], [72, 1], [74, 2], [72, 1], [71, 1], [69, 2], [69, 1], [72, 1], [76, 2], [74, 1], [72, 1], [71, 3], [72, 1], [74, 2], [76, 2], [72, 2], [69, 2], [69, 2], [0, 2],
+  [0, 1], [74, 2], [77, 1], [81, 2], [79, 1], [77, 1], [76, 3], [72, 1], [76, 2], [74, 1], [72, 1], [71, 2], [71, 1], [72, 1], [74, 2], [76, 2], [72, 2], [69, 2], [69, 2], [0, 2]];
+const music = { i: 0, at: 0,
+  pump() {
+    const ctx = audio.ctx; if (!ctx || !save.music || !save.sound || mode !== 'kid' || paused || ctx.state !== 'running') { this.at = 0; return; }
+    const beat = 0.2 * Math.pow(0.97, Math.min(10, game.level - 1));
+    if (this.at < ctx.currentTime) this.at = ctx.currentTime + 0.05;
+    while (this.at < ctx.currentTime + 0.3) {
+      const [n, d] = TUNE[this.i++ % TUNE.length];
+      if (n) audio.tone(N(n), d * beat * 0.85, this.at - ctx.currentTime, 0.32);
+      this.at += d * beat;
+    }
+  } };
+const sfx = {
+  move: () => audio.tone(1200, 0.012, 0, 0.4), rotate: () => audio.tone(880, 0.03, 0, 0.5), lock: () => audio.tone(180, 0.05),
+  drop: () => { audio.tone(220, 0.03); audio.tone(110, 0.06, 0.03); },
+  clear: n => [523, 659, 784, 1047].slice(0, n + (n === 4 ? 0 : 1)).forEach((f, i) => audio.tone(f, 0.07, i * 0.07)),
+  level: () => [523, 659, 784, 1047, 1319].forEach((f, i) => audio.tone(f, 0.06, i * 0.06)),
+  rescue: () => [880, 784, 659, 523, 440, 392].forEach((f, i) => audio.tone(f, 0.05, i * 0.05)),
+};
+
+// ---- режимы ----
+function show(id) { for (const p of ['menu', 'pause', 'over']) $(p).hidden = p !== id; }
+function start() {
+  mode = 'kid'; paused = false; game = new Tetris({ kid: save.slow, level: 1 }); emu = null; show(null); held.clear(); describe();
+}
+function classic() {
+  mode = 'classic'; paused = false; emu = BK.boot(ROMS.monitor, ROMS.tetris); emu.onSpeaker = audio.toggle; audio.reset(emu); show(null); describe();
+}
+function menu() { mode = 'menu'; emu = null; if (!game) game = new Tetris({ kid: true, seed: 1 }); show('menu'); describe(); setTimeout(() => $('play').focus(), 50); }
+function describe() {
+  $('hdBtn').hidden = mode === 'classic'; $('music').hidden = mode === 'classic'; $('toMenu').hidden = mode === 'menu';
+  $('hdBtn').setAttribute('aria-pressed', save.hd); $('music').setAttribute('aria-pressed', save.music); $('sound').setAttribute('aria-pressed', save.sound);
+  hdC.classList.toggle('off', !save.hd || mode === 'classic');
+  $('where').innerHTML = mode === 'classic' ? 'Рига, 1987: <kbd>Enter</kbd>, <kbd>N</kbd>, уровень <kbd>0-9</kbd>, имя; <kbd>← →</kbd> двигать, <kbd>пробел</kbd> вертеть, <kbd>↓</kbd> бросить, <kbd>↑</kbd> уровень выше'
+    : '<kbd>← →</kbd> двигать, <kbd>↑</kbd> вертеть, <kbd>↓</kbd> быстрее, <kbd>пробел</kbd> бросить, <kbd>P</kbd> пауза';
+  document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(save[g.dataset.opt]) === b.dataset.v)));
+}
+function setPause(on) { if (mode !== 'kid' || game.over) return; paused = on; show(on ? 'pause' : null); if (on) setTimeout(() => $('resume').focus(), 50); }
+
+// ---- клавиатура с автоповтором ----
+const ACT = { ArrowLeft: 'left', KeyJ: 'left', ArrowRight: 'right', KeyL: 'right', ArrowDown: 'down', KeyK: 'down', ArrowUp: 'cw', KeyI: 'cw', KeyX: 'cw', KeyZ: 'ccw', Space: 'drop', Enter: 'drop' };
+const held = { keys: new Map(), clear() { this.keys.clear(); } };
+function act(a) {
+  if (a === 'left' || a === 'right') { if (game.move(a === 'left' ? -1 : 1)) sfx.move(); }
+  else if (a === 'down') game.soft();
+  else if (a === 'cw' || a === 'ccw') { if (game.rotate(a === 'cw' ? 1 : -1)) sfx.rotate(); }
+  else if (a === 'drop') game.hard();
+}
+const BKCODE = { ArrowLeft: 0o10, ArrowRight: 0o31, ArrowUp: 0o32, ArrowDown: 0o33, Enter: 0o12, Backspace: 0o30, Space: 0o22 };   // в рижском тетрисе 022 - повернуть, а ↑ - уровень выше
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  audio.wake();
+  if (e.code === 'Escape') { if (mode !== 'menu') menu(); return; }
+  if (mode === 'classic') {
+    const c = BKCODE[e.code] ?? (e.key.length === 1 && e.key.charCodeAt(0) < 128 ? e.key.toUpperCase().charCodeAt(0) : 0);
+    if (c) { e.preventDefault(); emu.key(c); emu.keyDown = true; }
+    return;
+  }
+  if (mode !== 'kid') return;
+  if (e.repeat) { if (ACT[e.code] || e.code === 'Space') e.preventDefault(); return; }
+  if (e.code === 'KeyP') return setPause(!paused);
+  if (e.code === 'KeyG') return $('hdBtn').click();
+  if (e.code === 'KeyM') return $('music').click();
+  if (e.code === 'KeyS') return $('sound').click();
+  const a = ACT[e.code]; if (!a || paused || game.over) return;
+  e.preventDefault(); act(a);
+  if (a === 'left' || a === 'right' || a === 'down') held.keys.set(e.code, { a, t: performance.now() + (a === 'down' ? 40 : 170), step: a === 'down' ? 40 : 50 });
+});
+addEventListener('keyup', e => { held.keys.delete(e.code); if (emu) emu.keyDown = false; });
+addEventListener('blur', () => { held.clear(); if (mode === 'kid') setPause(true); });
+function repeat(now) { for (const h of held.keys.values()) while (now >= h.t) { act(h.a); h.t += h.step; } }
+
+// ---- кнопки ----
+$('play').onclick = () => { audio.wake(); start(); };
+$('classic').onclick = () => { audio.wake(); classic(); };
+$('again').onclick = start;
+$('resume').onclick = () => setPause(false);
+$('toMenu').onclick = e => { e.currentTarget.blur(); menu(); };
+$('hdBtn').onclick = e => { save.hd = !save.hd; hdUntil = performance.now() + 900; store(); describe(); e.currentTarget.blur(); };
+$('music').onclick = e => { save.music = !save.music; store(); describe(); e.currentTarget.blur(); audio.wake(); };
+$('sound').onclick = e => { save.sound = !save.sound; store(); describe(); e.currentTarget.blur(); audio.wake(); };
+document.querySelectorAll('[data-opt] button').forEach(b => b.onclick = () => { save[b.parentElement.dataset.opt] = JSON.parse(b.dataset.v); store(); describe(); });
+
+// ---- кадр ----
+const PAL = new Uint32Array([0xff000000, 0xffff6040, 0xff00e000, 0xff2030ff]), frame = new Uint32Array(65536);
+let prev = 0, demoT = 0;
+function demo(dt) {                                  // в меню фигуры падают сами
+  if ((demoT += dt) > 0.12) { demoT = 0; if (Math.random() < 0.3) game.move(Math.random() < 0.5 ? -1 : 1); if (Math.random() < 0.15) game.rotate(1); }
+  if (game.board[8].some(Boolean)) game = new Tetris({ kid: true, seed: Math.random() * 1e9 });
+}
+function tick(t) {
+  const dt = Math.min(0.05, (t - prev) / 1000); prev = t;
+  if (mode === 'classic') {
+    emu.run(dt * BK.CPU_HZ); audio.flush(emu.cycles);
+    const g = $('bk').getContext('2d'), im = g.createImageData(256, 256); emu.render(frame, PAL); new Uint32Array(im.data.buffer).set(frame); g.putImageData(im, 0, 0);
+  } else {
+    if (mode === 'kid' && !paused && !game.over) { repeat(t); game.tick(dt); }
+    if (mode === 'menu') { game.tick(dt * 3); demo(dt); }
+    const evs = game.drain();
+    if (mode === 'kid') for (const e of evs) {
+      if (e.type === 'lock') sfx.lock(); if (e.type === 'drop') sfx.drop(); if (e.type === 'cleared') sfx.clear(e.n);
+      if (e.type === 'level') sfx.level(); if (e.type === 'rescue') sfx.rescue();
+      if (e.type === 'cleared' || e.type === 'rescue') { if (game.score > save.best) { save.best = game.score; store(); } }
+    }
+    if (mode === 'kid' && game.over && $('over').hidden) {
+      if (game.score > save.best) { save.best = game.score; store(); }
+      $('overText').textContent = `Очки: ${game.score}. Рекорд: ${save.best}.`; show('over'); setTimeout(() => $('again').focus(), 300);
+    }
+    const o = { ghost: save.ghost && mode === 'kid', preview: 3, best: save.best, banner: paused ? '' : '' };
+    hdView.events(evs);
+    bkView.draw(game, t, o);
+    if (save.hd || t < hdUntil) {
+      const w = Math.min(2400, Math.round(hdC.clientWidth * devicePixelRatio)), h = Math.round(w * 3 / 4);
+      if (hdC.width !== w || hdC.height !== h) { hdC.width = w; hdC.height = h; }
+      hdView.draw(game, t, o);
+    }
+    music.pump();
+  }
+  requestAnimationFrame(tick);
+}
+menu(); requestAnimationFrame(tick);
+</script>
+</body>
+</html>

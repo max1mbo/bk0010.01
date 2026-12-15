@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Знания об устройстве «Клада» Баранова: адреса в памяти, учебные уровни, детские послабления.
+(function (root) {
+'use strict';
+const BK = typeof module !== 'undefined' ? require('./bk.js') : root.BK;
+const A = {
+  MAP: 0o14550,        // карта 32x22 слов; младший байт - тип клетки
+  HERO: 0o14422, HERO_X: 0o14426, E1: 0o14432, E2: 0o14442,
+  LIVES: 0o17436, CHESTS: 0o17420,
+  REC: 0o17430,        // указатель на запись текущего уровня (20 байт)
+  REC0: 0o10404,       // запись уровня 1
+  MAPS: 0o22100,       // упакованные карты, 352 байта каждая
+  AI1: 0o7462, AI2: 0o6552,
+};
+const T = { empty: 0, exit: 1, chest: 4, life: 5, key: 6, bridge: 7, ladder: 8, door: 10, wall: 11, brick: 12, water: 13, deep: 14 };
+const CH = { ' ': 0, E: 1, $: 4, L: 5, K: 6, '-': 7, H: 8, D: 10, '#': 11, '%': 12, '~': 13, w: 14 };
+
+// P - герой, M - человечек. По 22 строки, 32 столбца.
+const LESSONS = [
+  { hint: 'Ходи стрелками. Собери клады и лезь по лестнице наверх!', map: [
+    '############################E###',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#   P      $    $    $      H  #',
+    '################################'] },
+  { hint: 'Осторожно, вода! Иди по мостикам.', map: [
+    '####E###########################',
+    '#   H                          #',
+    '#   H                          #',
+    '#   H                          #',
+    '#   H                          #',
+    '#   H                          #',
+    '#   H    $      $      $       #',
+    '#%%%%%%%%%-----%%%%%-----%%%H%%#',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#    $                      H  #',
+    '#%%H%%%%%%%-----%%%-----%%%%%%%#',
+    '#  H                           #',
+    '#  H                           #',
+    '#  H                           #',
+    '#  H                           #',
+    '#  H                           #',
+    '#  H    P    $                 #',
+    '#################~~~~~##########'] },
+  { hint: 'Кирпичи можно сломать: стреляй ПРОБЕЛОМ!', map: [
+    '###########################E####',
+    '#                          H   #',
+    '#                          H   #',
+    '#                          H   #',
+    '#                          H   #',
+    '#                          H   #',
+    '#                          H   #',
+    '#                          H   #',
+    '#                          H   #',
+    '#                          H   #',
+    '#                          H   #',
+    '#  $       $               H   #',
+    '####%%######%##H################',
+    '#              H               #',
+    '#              H               #',
+    '#              H               #',
+    '#              H               #',
+    '#              H         %     #',
+    '#              H         %     #',
+    '#        %     H         %     #',
+    '#  $     %     H    P    %   $ #',
+    '################################'] },
+  { hint: 'Найди ключ - он откроет синюю дверь!', map: [
+    '############################E###',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                           H  #',
+    '#                     D     H  #',
+    '#  $            $     D     H  #',
+    '#%%%%%%%H%%%%%%%%%%%%%%%%%%%%%%#',
+    '#       H                      #',
+    '#       H                      #',
+    '#       H                      #',
+    '#       H                      #',
+    '#       H                      #',
+    '#       H                  K   #',
+    '#%%%%%%%%%%-----%%%%%%H%%%%%%%%#',
+    '#                     H        #',
+    '#                     H        #',
+    '#                     H        #',
+    '#                     H        #',
+    '#                     H        #',
+    '#   P       $         H     L  #',
+    '################################'] },
+];
+
+const GAMES = {
+  school: { rom: 'klad1', title: 'Учёба', levels: LESSONS.length, next: 'klad1' },
+  klad1: { rom: 'klad1', title: 'Клад', levels: 20, next: 'klad1b' },
+  klad1b: { rom: 'klad1b', title: 'Клад: новые лабиринты', levels: 20, next: 'klad2' },
+  klad2: { rom: 'klad2', title: 'Клад-2', levels: 20, next: 'klad3' },
+  klad3: { rom: 'klad3', title: 'Клад-3', levels: 20, next: null },
+};
+
+const w = (bk, a) => bk.mem[a] | bk.mem[a + 1] << 8;
+const ww = (bk, a, v) => { bk.mem[a] = v; bk.mem[a + 1] = v >> 8; };
+const cellPtr = (r, c) => A.MAP + (r * 32 + c) * 2;
+const cellX = (r, c) => r * 512 + c * 2;
+
+function installLessons(bk) {
+  LESSONS.forEach((les, n) => {
+    const cells = [], doors = []; let hero, enemy = [0, 0];
+    les.map.forEach((row, r) => {
+      if (row.length !== 32) throw new Error(`Урок ${n + 1}, строка ${r}: длина ${row.length}`);
+      [...row].forEach((ch, c) => {
+        if (ch === 'P') hero = [r, c]; else if (ch === 'M') enemy = [r, c];
+        if (ch === 'D') doors.push([r, c]);
+        cells.push(CH[ch] ?? 0);
+      });
+    });
+    if (cells.length !== 704 || doors.length > 2) throw new Error('Урок ' + (n + 1));
+    const map = A.MAPS + n * 352, rec = A.REC0 + n * 20;
+    for (let i = 0; i < 352; i++) bk.mem[map + i] = cells[2 * i] | cells[2 * i + 1] << 4;
+    const d = i => cellPtr(...(doors[i] || [0, 0]));
+    [0, map, d(0), d(1), cellPtr(...hero), cellX(...hero),
+      cellPtr(...enemy), cellX(...enemy), cellPtr(0, 0), 0].forEach((v, i) => ww(bk, rec + i * 2, v));
+  });
+}
+
+// Человечки спят в углу рамки и не мешают.
+function sleepEnemies(bk) {
+  for (let n = 0; n < 20; n++) {
+    const rec = A.REC0 + n * 20;
+    ww(bk, rec + 12, cellPtr(0, 0)); ww(bk, rec + 14, 0);
+    ww(bk, rec + 16, cellPtr(0, 0)); ww(bk, rec + 18, 0);
+  }
+  ww(bk, A.AI1, 0o207); ww(bk, A.AI2, 0o207);       // RTS PC
+}
+
+// Пройти заставку и правила, чтобы игра началась сразу с нужного уровня.
+function start(roms, id, { level = 1, speed = 4, sleep = false } = {}) {
+  const bk = BK.boot(roms.monitor, roms[GAMES[id].rom]), sec = s => bk.run(BK.CPU_HZ * s);
+  const press = (code) => { bk.key(code); bk.keyDown = true; sec(0.1); bk.keyDown = false; };
+  sec(3); press(BK.KEY.enter); sec(1.5);
+  if (id === 'school') installLessons(bk);
+  if (id === 'school' || sleep) sleepEnemies(bk);
+  press(48 + speed); sec(1);
+  if (id === 'school' || sleep || level !== 1) jump(bk, level, sec);
+  return bk;
+}
+// «Прогон залов» из оригинала: клавиша СТОП переводит на следующий уровень.
+function jump(bk, level) {
+  ww(bk, A.REC, A.REC0 + (level - 2) * 20);
+  const want = A.REC0 + (level - 1) * 20;
+  bk.keyDown = true;
+  for (let i = 0; i < 50 && w(bk, A.REC) !== want; i++) { bk.key(3); bk.run(BK.CPU_HZ / 10); }
+  bk.keyDown = false;
+}
+const level = bk => (w(bk, A.REC) - A.REC0) / 20 + 1;
+const lives = bk => w(bk, A.LIVES);
+const setLives = (bk, n) => ww(bk, A.LIVES, n);
+const hero = bk => { const c = w(bk, A.HERO) - A.MAP >> 1; return [c >> 5, c & 31]; };
+// Биты проходимости в старшем байте клетки: 020000 - вверх, 010000 - вниз.
+function canClimb(bk, code) {
+  const bit = code === BK.KEY.up ? 0o20000 : code === BK.KEY.down ? 0o10000 : 0;
+  const [row, col] = hero(bk), here = w(bk, cellPtr(row, col));
+  if (!(here & bit)) return false;
+  const next = row + (bit === 0o20000 ? -1 : 1);
+  return (here & 255) === T.ladder || (next < 22 && (bk.mem[cellPtr(next, col)] === T.ladder));
+}
+function find(bk, type) {
+  const out = [];
+  for (let i = 0; i < 704; i++) if (bk.mem[A.MAP + i * 2] === type) out.push([i >> 5, i & 31]);
+  return out;
+}
+const Klad = { A, T, GAMES, LESSONS, start, jump, level, lives, setLives, hero, find, canClimb };
+if (typeof module !== 'undefined') module.exports = Klad; else root.Klad = Klad;
+})(this);
