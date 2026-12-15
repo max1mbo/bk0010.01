@@ -10,4 +10,7 @@ out('klad/index.html', inline('src/page.html', {
 out('tetris/index.html', inline('src/tetris.html', {
   '/*BK*/': r('src/bk.js'), '/*AUDIO*/': r('src/bkaudio.js'), '/*TETRIS*/': r('src/tetris.js'), '/*VIEW*/': r('src/tetris-view.js'),
   '/*ROMS*/{}': b64({ monitor: 'monitor.rom', tetris: 'tetris.bin' }) }));
+out('tower/index.html', inline('src/tower.html', {
+  '/*AUDIO*/': r('src/bkaudio.js'), '/*TOWER*/': r('src/tower.js'), '/*VIEW*/': r('src/tower-view.js'),
+  '/*ROMS*/{}': b64({ monitor: 'monitor.rom' }) }));
 out('index.html', r('src/index.html').toString());

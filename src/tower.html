@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Башня</title>
+<style>
+:root { --g: #00e000; --y: #ffd830; --ink: #e8f0e0; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: #000; color: var(--ink); overflow: hidden; font: 18px/1.35 "PT Mono", Menlo, Consolas, monospace; }
+#app { height: 100%; display: grid; grid-template-rows: 1fr auto; justify-items: center; }
+#stage { position: relative; align-self: center; width: min(100vw, calc((100vh - 64px) * 4 / 3)); aspect-ratio: 4 / 3; }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#bk { image-rendering: pixelated; }
+#hd { transition: clip-path .7s cubic-bezier(.6,0,.2,1); clip-path: inset(0 0 0 0); }
+#hd.off { clip-path: inset(0 100% 0 0); }
+@media (prefers-reduced-motion: reduce) { #hd { transition: none; } }
+#bar { width: 100%; min-height: 64px; padding: 10px 20px; display: flex; gap: 10px; align-items: center; }
+#where { flex: 1; min-width: 0; }
+kbd { font: inherit; color: var(--y); }
+button, a.btn { font: inherit; color: var(--ink); background: #101810; border: 2px solid #3a5a3a; border-radius: 6px; padding: 7px 14px; cursor: pointer; text-decoration: none; }
+button:hover, a.btn:hover { border-color: var(--g); }
+button:focus-visible, a.btn:focus-visible { outline: 3px solid var(--y); outline-offset: 2px; }
+button[aria-pressed=true] { background: var(--g); border-color: var(--g); color: #001800; }
+button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-color: var(--g); color: #001800; }
+.panel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(0,0,0,.72); text-align: center; padding: 20px; }
+.panel[hidden] { display: none; }
+.panel h1 { margin: 0; font-size: 64px; color: #ff4030; letter-spacing: .12em; font-weight: normal; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
+#towers button.done::after { content: " ★"; color: var(--y); }
+#towers button[aria-pressed=true].done::after { color: #001800; }
+@media (max-width: 760px) { #where { display: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="bk"></canvas>
+    <canvas id="hd"></canvas>
+    <div id="menu" class="panel">
+      <h1>БАШНЯ</h1>
+      <button class="big" id="play">Играть</button>
+      <div class="row">Башня: <span class="row" id="towers"></span></div>
+      <div class="row">Режим: <span class="row" data-opt="kid"><button data-v="true">для малышей</button><button data-v="false">посложнее</button></span></div>
+      <p style="margin:0;max-width:640px;color:#a8c8b8">Залезь на самый верх башни. Двери ведут насквозь на другую сторону, лифты возят вверх и вниз. Мячики и чайки мешают - в них можно кидать снежки.</p>
+      <div class="row"><a class="btn" id="home" href="../" hidden>Все игры</a></div>
+    </div>
+    <div id="pause" class="panel" hidden><h1>ПАУЗА</h1><button class="big" id="resume">Дальше</button></div>
+    <div id="over" class="panel" hidden><h1>КОНЕЦ</h1><p id="overText"></p><button class="big" id="again">Ещё раз</button></div>
+  </div>
+  <div id="bar">
+    <span id="where"></span>
+    <button id="hdBtn" title="G">HD</button>
+    <button id="hintBtn" title="H">Подсказка</button>
+    <button id="restart" title="R">Сначала</button>
+    <button id="sound" title="M">Звук</button>
+    <button id="toMenu" title="Esc">Меню</button>
+  </div>
+</div>
+<script>/*AUDIO*/</script>
+<script>/*TOWER*/</script>
+<script>/*VIEW*/</script>
+<script>
+'use strict';
+const ROMS = Object.fromEntries(Object.entries(/*ROMS*/{}).map(([k, s]) => [k, Uint8Array.from(atob(s), c => c.charCodeAt(0))]));
+const $ = id => document.getElementById(id);
+const DEF = { hd: true, sound: true, kid: true, level: 0, done: [], best: 0 };
+let save = { ...DEF };
+try { save = { ...DEF, ...JSON.parse(localStorage.getItem('tower') || '{}') }; } catch {}
+const store = () => { try { localStorage.setItem('tower', JSON.stringify(save)); } catch {} };
+if (location.protocol.startsWith('http')) $('home').hidden = false;
+
+const audio = BKAudio(() => save.sound);
+const bkView = TowerView.BKView($('bk'), ROMS.monitor), hdC = $('hd'), hdView = TowerView.HDView(hdC);
+let mode = 'menu', game = null, paused = false, hint = false, hdUntil = 0, banner = '', winAt = 0, lives = 3, score = 0;
+const title = () => `${game.level + 1}. ${game.def.name}`;
+
+const sfx = {
+  step: () => audio.tone(1400, 0.008, 0, 0.25), jump: () => [500, 650, 820].forEach((f, i) => audio.tone(f, 0.03, i * 0.03, 0.5)),
+  land: e => audio.tone(e.hard ? 120 : 200, 0.04), door: () => [220, 196, 175, 165].forEach((f, i) => audio.tone(f, 0.08, i * 0.1, 0.5)),
+  lift: () => [330, 392].forEach((f, i) => audio.tone(f, 0.05, i * 0.06, 0.4)), gem: () => [1319, 1568, 2093].forEach((f, i) => audio.tone(f, 0.05, i * 0.05, 0.5)),
+  shot: () => audio.tone(1800, 0.02, 0, 0.4), pop: () => [880, 1175, 1568].forEach((f, i) => audio.tone(f, 0.04, i * 0.04)),
+  splash: () => { for (let i = 0; i < 10; i++) audio.tone(300 + Math.random() * 900, 0.02, i * 0.025, 0.4); },
+  hit: () => [400, 300].forEach((f, i) => audio.tone(f, 0.06, i * 0.06)), crumble: () => { for (let i = 0; i < 6; i++) audio.tone(120 + Math.random() * 200, 0.03, i * 0.035); },
+  edge: () => audio.tone(260, 0.03, 0, 0.4),
+  rescue: () => [523, 659, 784].forEach((f, i) => audio.tone(f, 0.06, i * 0.07, 0.5)),
+  win: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => audio.tone(f, 0.1, i * 0.11)),
+  over: () => [392, 349, 330, 262].forEach((f, i) => audio.tone(f, 0.18, i * 0.2)),
+};
+
+function show(id) { for (const p of ['menu', 'pause', 'over']) $(p).hidden = p !== id; }
+function start(level, keep) {
+  if (!keep) { lives = 3; score = 0; }
+  mode = 'play'; paused = false; banner = ''; winAt = 0; save.level = level; store();
+  game = new Tower.Tower({ level, kid: save.kid, lives, score }); show(null); describe();
+}
+function menu() {
+  mode = 'menu'; game = new Tower.Tower({ level: save.level, kid: true }); show('menu'); describe();
+  const box = $('towers'); box.innerHTML = '';
+  Tower.TOWERS.forEach((t, i) => { const b = document.createElement('button'); b.textContent = i + 1; b.title = t.name; b.classList.toggle('done', save.done.includes(i)); b.setAttribute('aria-pressed', i === save.level); b.onclick = () => { save.level = i; store(); menu(); }; box.append(b); });
+  setTimeout(() => $('play').focus(), 50);
+}
+function describe() {
+  for (const id of ['hintBtn', 'restart', 'toMenu']) $(id).hidden = mode === 'menu';
+  $('hdBtn').setAttribute('aria-pressed', save.hd); $('sound').setAttribute('aria-pressed', save.sound); $('hintBtn').setAttribute('aria-pressed', hint);
+  hdC.classList.toggle('off', !save.hd);
+  $('where').innerHTML = '<kbd>← →</kbd> идти, <kbd>↑</kbd> прыжок, дверь, лифт, <kbd>↓</kbd> лифт вниз, <kbd>пробел</kbd> прыжок, <kbd>X</kbd> снежок, <kbd>P</kbd> пауза';
+  document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(save[g.dataset.opt]) === b.dataset.v)));
+}
+function setPause(on) { if (mode !== 'play' || game.over) return; paused = on; show(on ? 'pause' : null); if (on) setTimeout(() => $('resume').focus(), 50); }
+
+// ---- клавиатура: держим набор нажатых действий ----
+const ACT = { ArrowLeft: 'left', KeyJ: 'left', KeyA: 'left', ArrowRight: 'right', KeyL: 'right', KeyD: 'right', ArrowUp: 'up', KeyI: 'up', KeyW: 'up',
+  ArrowDown: 'down', KeyK: 'down', KeyS: 'down', Space: 'jump', KeyX: 'shoot', KeyZ: 'shoot', Enter: 'shoot', ShiftLeft: 'shoot', ShiftRight: 'shoot' };
+const held = new Map(), inp = {};
+const tap = new Set();                                 // короткие нажатия не теряются между кадрами
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  audio.wake();
+  if (e.code === 'Escape') { if (mode !== 'menu') menu(); return; }
+  if (mode !== 'play') return;
+  const a = ACT[e.code];
+  if (a) { e.preventDefault(); if (!e.repeat) { held.set(e.code, a); tap.add(a); } return; }
+  if (e.repeat) return;
+  if (e.code === 'KeyP') setPause(!paused);
+  if (e.code === 'KeyG') $('hdBtn').click();
+  if (e.code === 'KeyH') $('hintBtn').click();
+  if (e.code === 'KeyR') $('restart').click();
+  if (e.code === 'KeyM') $('sound').click();
+});
+addEventListener('keyup', e => held.delete(e.code));
+addEventListener('blur', () => { held.clear(); setPause(true); });
+function input() {
+  for (const k of ['left', 'right', 'up', 'down', 'jump', 'shoot']) inp[k] = tap.has(k) || [...held.values()].includes(k);
+  if (inp.left && inp.right) inp.left = [...held.values()].lastIndexOf('left') > [...held.values()].lastIndexOf('right'), inp.right = !inp.left;
+  return inp;
+}
+
+$('play').onclick = () => { audio.wake(); start(save.level); };
+$('again').onclick = () => start(save.level);
+$('resume').onclick = () => setPause(false);
+$('toMenu').onclick = e => { e.currentTarget.blur(); menu(); };
+$('restart').onclick = e => { e.currentTarget.blur(); if (mode === 'play') start(game.level, true); };
+$('hdBtn').onclick = e => { save.hd = !save.hd; hdUntil = performance.now() + 900; store(); describe(); e.currentTarget.blur(); };
+$('hintBtn').onclick = e => { hint = !hint; describe(); e.currentTarget.blur(); };
+$('sound').onclick = e => { save.sound = !save.sound; store(); describe(); e.currentTarget.blur(); audio.wake(); };
+document.querySelectorAll('[data-opt] button').forEach(b => b.onclick = () => { save[b.parentElement.dataset.opt] = JSON.parse(b.dataset.v); store(); describe(); });
+
+// ---- кадр ----
+let prev = 0, hintPath = null, hintAt = '';
+function demo(dt) {                                    // в меню башня медленно поворачивается
+  const h = game.hero; h.x = (h.x + dt * 0.6) % Tower.W; h.y = Math.min(game.H - 4, 3 + (performance.now() / 4000 % 1) * 0);
+}
+function tick(t) {
+  const dt = Math.min(0.05, (t - prev) / 1000); prev = t;
+  if (mode === 'play' && !paused) {
+    game.tick(dt, input()); tap.clear();
+    for (const e of game.drain()) {
+      (sfx[e.type] || (() => {}))(e); evs.push(e);
+      if (e.type === 'win') { banner = 'Башня пройдена!'; winAt = t; if (!save.done.includes(game.level)) save.done.push(game.level); save.best = Math.max(save.best, game.score); store(); }
+      if (e.type === 'timeout') banner = 'Время вышло';
+      if (e.type === 'over') { save.best = Math.max(save.best, game.score); store(); $('overText').textContent = `Очки: ${game.score}. Рекорд: ${save.best}.`; setTimeout(() => { show('over'); $('again').focus(); }, 1200); }
+    }
+    if (game.hero.state === 'win' && t - winAt > 4200) {
+      const n = game.level + 1; lives = game.lives; score = game.score;
+      if (n < Tower.TOWERS.length) start(n, true); else { banner = 'Все башни пройдены!'; if (t - winAt > 9000) menu(); }
+    }
+    if (banner === 'Время вышло' && game.hero.state !== 'win' && (t / 1000 | 0) % 3 === 0 && game.time < game.H * 2 + 55) banner = '';
+  } else if (mode === 'menu') demo(dt);
+  const h = game.hero, key = `${h.c},${h.r},${h.state}`;
+  if (hint && mode === 'play' && key !== hintAt) { hintAt = key; const p = game.hint(); if (p) hintPath = p; }
+  const o = { title: mode === 'menu' ? 'БАШНЯ' : title(), banner: paused ? '' : banner, hint: hint && mode === 'play' ? hintPath : null };
+  hdView.events(evs.splice(0));
+  bkView.draw(game, t, o);
+  if (save.hd || t < hdUntil) {
+    const w = Math.min(2400, Math.round(hdC.clientWidth * devicePixelRatio)), hh = Math.round(w * 3 / 4);
+    if (hdC.width !== w || hdC.height !== hh) { hdC.width = w; hdC.height = hh; }
+    hdView.draw(game, t, o);
+  }
+  requestAnimationFrame(tick);
+}
+const evs = [];
+menu(); requestAnimationFrame(tick);
+</script>
+</body>
+</html>
