@@ -6,6 +6,7 @@ const on = typeof window !== 'undefined' && ('ontouchstart' in window || navigat
 const keyOf = c => c.startsWith('Key') ? c.slice(3).toLowerCase() : c.startsWith('Digit') ? c.slice(5) : c === 'Space' ? ' ' : c;
 const send = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, key: keyOf(code), bubbles: true, cancelable: true }));
 const CSS = `
+html.touch * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 html.touch, html.touch body { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
 #touch { position: fixed; inset: 0; pointer-events: none; z-index: 20; font-family: system-ui, sans-serif; }
 #touch[hidden] { display: none; }
@@ -73,7 +74,20 @@ function setup(opts) {
   box = document.createElement('div'); box.id = 'touch'; box.hidden = true;
   box.innerHTML = '<div class="pad"></div><div class="side"></div>'; document.body.append(box);
   pad = box.querySelector('.pad'); side = box.querySelector('.side');
-  document.addEventListener('gesturestart', e => e.preventDefault());
+  // Safari на iPad увеличивает страницу от двух пальцев и двойного касания, не глядя на touch-action:
+  // на кнопках отменяем касания целиком (события pointer при этом приходят), в остальных местах - второй тап подряд.
+  const stop = e => e.cancelable && e.preventDefault(), opt = { passive: false };
+  for (const ev of ['touchstart', 'touchmove', 'touchend']) box.addEventListener(ev, stop, opt);
+  document.addEventListener('touchstart', e => { if (e.touches.length > 1) stop(e); }, opt);
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 || e.scale !== undefined && e.scale !== 1) stop(e); }, opt);
+  let lastEnd = 0;
+  document.addEventListener('touchend', e => {
+    const now = Date.now();
+    if (now - lastEnd < 400 && !box.contains(e.target)) { stop(e); const b = e.target.closest && e.target.closest('button, a'); if (b) b.click(); }
+    lastEnd = now;
+  }, opt);
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, stop, opt);
+  document.addEventListener('dblclick', stop, opt);
 }
 function use(name) {
   if (!on || name === current) return; current = name; release();
