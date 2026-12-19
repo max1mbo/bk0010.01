@@ -11,11 +11,15 @@ const A = {
   REC0: 0o10404,       // запись уровня 1
   MAPS: 0o22100,       // упакованные карты, 352 байта каждая
   AI1: 0o7462, AI2: 0o6552,
+  // В AI1 и AI2 «MOV #HERO,R4»: человечек идёт к клетке, на которую указывает это слово.
+  AIM1: 0o7510, AIM2: 0o6610,
+  // Сюда хитрые человечки пишут свои цели: это текст правил, после заставки его никто не читает.
+  GOAL1: 0o2400, GOAL2: 0o2402,
 };
 const T = { empty: 0, exit: 1, chest: 4, life: 5, key: 6, bridge: 7, ladder: 8, door: 10, wall: 11, brick: 12, water: 13, deep: 14 };
 const CH = { ' ': 0, E: 1, $: 4, L: 5, K: 6, '-': 7, H: 8, D: 10, '#': 11, '%': 12, '~': 13, w: 14 };
 
-// P - герой, M - человечек. По 22 строки, 32 столбца.
+// P - герой, M и N - человечки. По 22 строки, 32 столбца.
 const LESSONS = [
   { hint: 'Ходи стрелками. Собери клады и лезь по лестнице наверх!', map: [
     '############################E###',
@@ -124,25 +128,25 @@ const ww = (bk, a, v) => { bk.mem[a] = v; bk.mem[a + 1] = v >> 8; };
 const cellPtr = (r, c) => A.MAP + (r * 32 + c) * 2;
 const cellX = (r, c) => r * 512 + c * 2;
 
-function installLessons(bk) {
-  LESSONS.forEach((les, n) => {
-    const cells = [], doors = []; let hero, enemy = [0, 0];
-    les.map.forEach((row, r) => {
-      if (row.length !== 32) throw new Error(`Урок ${n + 1}, строка ${r}: длина ${row.length}`);
-      [...row].forEach((ch, c) => {
-        if (ch === 'P') hero = [r, c]; else if (ch === 'M') enemy = [r, c];
-        if (ch === 'D') doors.push([r, c]);
-        cells.push(CH[ch] ?? 0);
-      });
+// Записать карту на место уровня n (с нуля): упакованные клетки и запись уровня.
+function installMap(bk, n, rows) {
+  const cells = [], doors = []; let hero; const enemy = [[0, 0], [0, 0]];
+  rows.forEach((row, r) => {
+    if (row.length !== 32) throw new Error(`Карта ${n + 1}, строка ${r}: длина ${row.length}`);
+    [...row].forEach((ch, c) => {
+      if (ch === 'P') hero = [r, c]; else if (ch === 'M') enemy[0] = [r, c]; else if (ch === 'N') enemy[1] = [r, c];
+      if (ch === 'D') doors.push([r, c]);
+      cells.push(CH[ch] ?? 0);
     });
-    if (cells.length !== 704 || doors.length > 2) throw new Error('Урок ' + (n + 1));
-    const map = A.MAPS + n * 352, rec = A.REC0 + n * 20;
-    for (let i = 0; i < 352; i++) bk.mem[map + i] = cells[2 * i] | cells[2 * i + 1] << 4;
-    const d = i => cellPtr(...(doors[i] || [0, 0]));
-    [0, map, d(0), d(1), cellPtr(...hero), cellX(...hero),
-      cellPtr(...enemy), cellX(...enemy), cellPtr(0, 0), 0].forEach((v, i) => ww(bk, rec + i * 2, v));
   });
+  if (cells.length !== 704 || doors.length > 2 || !hero) throw new Error('Карта ' + (n + 1));
+  const map = A.MAPS + n * 352, rec = A.REC0 + n * 20;
+  for (let i = 0; i < 352; i++) bk.mem[map + i] = cells[2 * i] | cells[2 * i + 1] << 4;
+  const d = i => cellPtr(...(doors[i] || [0, 0]));
+  [0, map, d(0), d(1), cellPtr(...hero), cellX(...hero), cellPtr(...enemy[0]), cellX(...enemy[0]),
+    cellPtr(...enemy[1]), cellX(...enemy[1])].forEach((v, i) => ww(bk, rec + i * 2, v));
 }
+const installLessons = bk => LESSONS.forEach((les, n) => installMap(bk, n, les.map));
 
 // Человечки спят в углу рамки и не мешают.
 function sleepEnemies(bk) {
@@ -190,6 +194,6 @@ function find(bk, type) {
   for (let i = 0; i < 704; i++) if (bk.mem[A.MAP + i * 2] === type) out.push([i >> 5, i & 31]);
   return out;
 }
-const Klad = { A, T, GAMES, LESSONS, start, jump, level, lives, setLives, hero, find, canClimb };
+const Klad = { A, T, GAMES, LESSONS, start, jump, level, lives, setLives, hero, find, canClimb, installMap };
 if (typeof module !== 'undefined') module.exports = Klad; else root.Klad = Klad;
 })(this);

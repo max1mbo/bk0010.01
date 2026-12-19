@@ -63,8 +63,8 @@ kbd { font: inherit; color: var(--y); }
     </div>
     <div id="levels" class="panel" hidden>
       <h2>Выбери уровень</h2>
-      <div class="opt"><span>Человечки</span><div class="row" data-opt="sleep">
-        <button data-v="true">спят</button><button data-v="false">ходят</button></div></div>
+      <div class="opt"><span>Человечки</span><div class="row" data-opt="enemies">
+        <button data-v='"sleep"'>спят</button><button data-v='"walk"'>ходят</button><button data-v='"smart"'>хитрые</button></div></div>
       <div class="opt"><span>Скорость</span><div class="row" data-opt="speed">
         <button data-v="4">медленно</button><button data-v="3">шагом</button><button data-v="2">быстро</button><button data-v="1">очень быстро</button></div></div>
       <div id="packs" style="display:contents"></div>
@@ -85,6 +85,7 @@ kbd { font: inherit; color: var(--y); }
 <script>/*BK*/</script>
 <script>/*AUDIO*/</script>
 <script>/*KLAD*/</script>
+<script>/*KLADAI*/</script>
 <script>/*HD*/</script>
 <script>
 'use strict';
@@ -98,22 +99,29 @@ Touch.setup({ ar: 1.484, layouts: {
     buttons: [[{ label: '◀ огонь', code: 'KeyZ', cls: 'big' }, { label: 'огонь ▶', code: 'KeyX', cls: 'big' }]] } } });
 
 // ---- сохранение ----
-const DEF = { game: 'school', level: 1, done: {}, sleep: true, speed: 4, sound: true, hint: true, hd: true };
+const DEF = { game: 'school', level: 1, done: {}, enemies: 'sleep', speed: 4, sound: true, hint: true, hd: true };
 let save = { ...DEF };
-try { save = { ...DEF, ...JSON.parse(localStorage.getItem('klad') || '{}') }; } catch {}
+try {
+  const old = JSON.parse(localStorage.getItem('klad') || '{}');
+  save = { ...DEF, ...old };
+  if (!old.enemies && old.sleep === false) save.enemies = 'walk';     // раньше было «спят / ходят»
+  delete save.sleep;
+} catch {}
 if (!GAMES[save.game]) save = { ...DEF };
 const store = () => { try { localStorage.setItem('klad', JSON.stringify(save)); } catch {} };
 
 // ---- состояние ----
-let bk, mode = 'title';            // title | kid | classic
+let bk, brain = null, mode = 'title';   // title | kid | classic; brain - хитрые человечки
 let paused = false, shown = 1, baseLives = 5, won = false, facing = 'right';
 
 function boot(m) {
   mode = m; input.clear(); won = false; paused = false; hidePanels();
   if (m === 'kid') {
-    bk = Klad.start(ROMS, save.game, { level: save.level, speed: save.speed, sleep: save.sleep });
+    bk = Klad.start(ROMS, save.game, { level: save.level, speed: save.speed, sleep: save.enemies === 'sleep' });
+    brain = save.enemies === 'smart' && save.game !== 'school' ? KladAI.attach(bk, { speed: save.speed }) : null;
     baseLives = Klad.lives(bk); shown = save.level;
-  } else { bk = BK.boot(ROMS.monitor, ROMS.klad1); if (m === 'title') { bk.run(BK.CPU_HZ * 2); $('menu').hidden = false; } }
+  } else {
+    brain = null; bk = BK.boot(ROMS.monitor, ROMS.klad1); if (m === 'title') { bk.run(BK.CPU_HZ * 2); $('menu').hidden = false; } }
   bk.onSpeaker = audio.toggle; audio.reset(bk); describe();
   if (m === 'title') $('play').focus(); else document.activeElement.blur();
 }
@@ -265,7 +273,7 @@ $('closeLevels').onclick = closeLevels;
 function closeLevels() { $('levels').hidden = true; $('openLevels').focus(); }
 function drawOpts() {
   document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b =>
-    b.setAttribute('aria-pressed', String(save[g.dataset.opt]) === b.dataset.v)));
+    b.setAttribute('aria-pressed', JSON.stringify(save[g.dataset.opt]) === b.dataset.v)));
 }
 document.querySelectorAll('[data-opt] button').forEach(b => b.onclick = () => {
   save[b.parentElement.dataset.opt] = JSON.parse(b.dataset.v); store(); drawOpts();
@@ -292,7 +300,7 @@ function tick(t) {
   if (!paused && dt > 0) {
     // мелкими шагами, чтобы клавиши и попытки обрабатывались вовремя
     for (let left = dt * BK.CPU_HZ; left > 0 && !paused; left -= 30000) {
-      input.apply(); bk.run(Math.min(left, 30000)); if (mode === 'kid') rules();
+      input.apply(); bk.run(Math.min(left, 30000)); if (brain) brain.step(); if (mode === 'kid') rules();
     }
     audio.flush(bk.cycles);
   }
