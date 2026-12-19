@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Бот для «Клада»: ищет прохождение уровня перебором ходов на копиях эмулятора.
+// Ход - «держать стрелку, пока герой не перейдёт в соседнюю клетку» или «выстрел влево/вправо».
+// Что из хода вышло (прожёг кирпич, упал, утонул, взял ключ), говорит сам эмулятор; порядок
+// перебора задаёт оценка - расстояние до цели по битам проходимости клеток. Эмулятор детерминирован,
+// поэтому найденный план повторяется в точности.
+(function (root) {
+'use strict';
+const node = typeof module !== 'undefined';
+const BK = node ? require('./bk.js') : root.BK, K = node ? require('./klad.js') : root.Klad;
+const { A, T } = K;
+// Биты в старшем байте клетки, по коду героя: куда можно идти и есть ли опора.
+const RIGHT = 0o100000, LEFT = 0o40000, UP = 0o20000, DOWN = 0o10000, FLOOR = 0o4000, THROUGH = 0o2000;
+const FALLING = 8, N = 704, FAR = 1e9;
+const CHUNK = 30000;                      // такт главного цикла страницы
+const GO = [['right', RIGHT], ['left', LEFT], ['up', UP], ['down', DOWN]];
+const W = 3;                              // вес оценки в A*: жаднее, чем точный кратчайший план, зато укладывается в узлы
+const WAIT = 25;                          // ход «ждать», в тактах по 30000 (0,25 с)
+const WAITCOST = 4, SHOTCOST = 8;         // цена ожидания и выстрела, не приблизившего к цели
+// Модели оценки по очереди: осторожная (в прожжённый кирпич только сбоку), потом смелая (можно и провалиться).
+const MODELS = [false, true];
+
+const w = (bk, a) => bk.mem[a] | bk.mem[a + 1] << 8;
+const heroAt = bk => (w(bk, A.HERO) - A.MAP) >> 1;
+// Падает, как решает сама игра: нет опоры, или уже падал (состояние 8) и клетка сквозная.
+// Состояние 8 остаётся и после приземления, до первого нажатия, поэтому по нему одному судить нельзя.
+const falling = bk => { const c = w(bk, A.MAP + 2 * heroAt(bk)); return !(c & FLOOR) || w(bk, 0o14420) === FALLING && !!(c & THROUGH); };
+const cells = bk => { const c = new Uint16Array(N); for (let i = 0; i < N; i++) c[i] = w(bk, A.MAP + 2 * i); return c; };
+const deadly = t => t === T.water || t === T.deep;
+
+// Куда герой может попасть из клетки i за один шаг: только бит направления своей клетки.
+// Без опоры (0o4000) падает и летит, пока клетки сквозные (0o2000), даже сквозь мостики.
+function moves(cell, i) {
+  const c = cell[i], out = [];
+  const go = j => { if (j >= 0 && j < N && !deadly(cell[j] & 255)) out.push(j); };
+  if (!(c & FLOOR)) { const j = land(cell, i); if (j >= 0) out.push(j); return out; }
+  if (c & RIGHT && (i & 31) < 31) go(i + 1);
+  if (c & LEFT && (i & 31) > 0) go(i - 1);
+  if (c & UP) go(i - 32);
+  if (c & DOWN) go(i + 32);
+  return out;
+}
+function land(cell, i) {
+  let j = i + 32;
+  while (j < N && cell[j] & THROUGH && !deadly(cell[j] & 255)) j += 32;
+  return j < N && !deadly(cell[j] & 255) ? j : -1;
+}
+function bfs(cell, from) {
+  const dist = new Int32Array(N).fill(FAR), q = [from]; dist[from] = 0;
+  for (let k = 0; k < q.length; k++) for (const j of moves(cell, q[k])) if (dist[j] === FAR) { dist[j] = dist[q[k]] + 1; q.push(j); }
+  return dist;
+}
+
+// Расстояние для оценки: точные ходы по битам клеток плюс послабления. Кирпич, до которого долетает пуля
+// из какой-нибудь достижимой клетки, считается прожжённым: в него можно войти сбоку (цена DIG), а клетка
+// над ним теряет опору, и в него можно провалиться. Открытая дверь проходима. Время, за которое
+// кирпич зарастёт, не учитывается: это только порядок перебора, не точная модель.
+const DIG = 3;
+function dig(cell, from, doors, down = true) {
+  // burnt - сколько выстрелов стоит прожечь кирпич (0 - не достать), at - как далеко до клетки стрелка:
+  // если стрелок дальше, чем герой уже ушёл, к цене добавляется дорога до него.
+  const type = j => cell[j] & 255, burnt = new Uint16Array(N), at = new Int32Array(N);
+  let dist;
+  for (let round = 0; round < 64; round++) {        // по раунду на кирпич: стену прожигают вплотную, кирпич за кирпичом
+    dist = reach(cell, from, doors, burnt, at, down);
+    let more = false;                     // куда долетят пули из достижимых клеток
+    for (let i = 0; i < N; i++) {
+      if (dist[i] >= FAR || !(cell[i] & FLOOR)) continue;
+      // пуля прожигает ряд по одному кирпичу: k-й по счёту стоит k выстрелов
+      for (const dx of [1, -1]) for (let c = (i & 31) + dx, k = 0; c >= 0 && c < 32; c += dx) {
+        const j = (i & ~31) + c, t = type(j);
+        if (t === T.wall) break;
+        if (t !== T.brick) continue;
+        k++;
+        const fresh = !burnt[j];
+        // лучший стрелок - кому меньше всего стрелять (соседняя клетка в стене), при равенстве - кто раньше
+        if (fresh || DIG * k < burnt[j] || DIG * k === burnt[j] && dist[i] < at[j]) { burnt[j] = DIG * k; at[j] = dist[i]; more = true; }
+        if (fresh) break;
+      }
+    }
+    if (!more) break;
+  }
+  return dist;
+}
+function reach(cell, from, doors, burnt, at, down) {
+  const dist = new Int32Array(N).fill(FAR), buckets = [[from]]; dist[from] = 0;
+  const type = j => cell[j] & 255;
+  // войти в прожжённый кирпич стоит его выстрелов (стрелять - это ходы героя, заранее бесплатно не бывает)
+  // и ожидания, если стрелок ещё не дошёл до места
+  const soft = (j, d) => burnt[j] ? burnt[j] + Math.max(0, at[j] - d) : type(j) > T.deep || doors && type(j) === T.door ? 1 : 0;
+  // down = false: в прожжённый кирпич только сбоку, сверху он по-прежнему пол (осторожная модель)
+  const solid = j => j >= N || type(j) === T.wall || type(j) === T.ladder || type(j) === T.bridge || type(j) === T.brick && !(down && burnt[j]);
+  const under = j => down && j < N && burnt[j];
+  const edge = (j, d) => { if (j >= 0 && j < N && !deadly(type(j)) && d < dist[j]) { dist[j] = d; (buckets[d] ||= []).push(j); } };
+  // Падение: сквозь сквозные (0o2000) и прожжённые клетки; в прожжённой останавливается, если под ней твёрдо.
+  // Где упал бы на прожжённый кирпич - может и встать, и провалиться дальше: кирпич жечь не обязательно.
+  const fall = (i, d) => {
+    for (let j = i + 32, c = 1; j < N; j += 32) {
+      if (deadly(type(j))) return;
+      // падающий пролетает мосты, в том числе под прожжённым кирпичом
+      const sj = type(j) === T.brick && !down ? 0 : soft(j, d + c);
+      if (sj) { c += sj; if (solid(j + 32) && type(j + 32) !== T.bridge) return edge(j, d + c); if (under(j + 32)) edge(j, d + c); continue; }
+      if (cell[j] & THROUGH) continue;
+      edge(j, d + c);
+      if (!(under(j + 32) && type(j) !== T.ladder)) return;
+    }
+  };
+  for (let d = 0; d < buckets.length; d++) for (const i of buckets[d] || []) {
+    if (dist[i] !== d) continue;
+    // из прожжённой клетки вбок: не в стену, не в целый кирпич и не в закрытую дверь
+    const side = j => { const sj = soft(j, d), t = type(j); if (sj) edge(j, d + sj); else if (t !== T.wall && t !== T.brick && t !== T.door) edge(j, d + 1); };
+    if (burnt[i] || soft(i, d)) {         // прожжённая клетка или открытая дверь
+      const over = under(i + 32);                   // под ней кирпич, который можно и не жечь
+      if (!solid(i + 32) && !over) { fall(i, d); continue; }
+      if ((i & 31) < 31) side(i + 1);
+      if ((i & 31) > 0) side(i - 1);
+      if (over) fall(i, d);
+      continue;
+    }
+    // без пола - падение, и сквозь прожжённые кирпичи тоже (как из моста над сожжённой перекладиной)
+    if (!(cell[i] & FLOOR)) { fall(i, d); continue; }
+    for (const j of moves(cell, i)) edge(j, d + 1);
+    if (under(i + 32)) fall(i, d);   // провалиться в прожжённое, и с лестницы тоже (вниз по ней в дыру)
+    if ((i & 31) < 31) { const sj = soft(i + 1, d); if (sj) edge(i + 1, d + sj); }
+    if ((i & 31) > 0) { const sj = soft(i - 1, d); if (sj) edge(i - 1, d + sj); }
+  }
+  return dist;
+}
+
+// Оценка: сколько ещё ходов. Если есть ключ - путь до выхода либо прямо, либо через ключ, где двери
+// уже открыты. В «Кладе-2» и «Кладе-3» выход откроется, только когда собраны все клады.
+function estimate(bk, all, down = true) {
+  const cell = cells(bk), here = heroAt(bk);
+  const of = t => { const out = []; for (let i = 0; i < N; i++) if ((cell[i] & 255) === t) out.push(i); return out; };
+  const chests = all ? of(T.chest) : [], goals = chests.length ? chests : of(T.exit), keys = of(T.key);
+  const near = (dist, list) => list.reduce((m, i) => Math.min(m, dist[i]), FAR);
+  const d0 = dig(cell, here, !keys.length, down);
+  let d = near(d0, goals);
+  for (const k of keys) if (d0[k] < FAR) d = Math.min(d, d0[k] + near(dig(cell, k, true, down), goals));
+  if (d >= FAR) d = 500;
+  return chests.length * 40 + d;
+}
+// Состояние: герой, оба человечка и вся карта (клады, ключ, двери, прожжённые кирпичи).
+const stateKey = bk => { let s = heroAt(bk) + ':' + w(bk, 0o14432) + ':' + w(bk, 0o14442) + ':'; for (let i = 0; i < N; i++) s += String.fromCharCode(bk.mem[A.MAP + 2 * i] + 48); return s; };
+
+// Сыграть один ход. Возвращает запись хода { key, hold, wait } или null, если ничего не вышло.
+function act(bk, name, speed, all) {
+  const before = heroAt(bk), c = w(bk, A.MAP + 2 * before);
+  const step = () => bk.run(CHUNK);
+  if (name === 'wait') {                  // постоять: кирпич отрастёт, человечек пройдёт
+    let wait = 0;
+    for (; wait < WAIT || falling(bk) && wait < 300; wait++) step();
+    return { key: null, hold: 0, wait: wait + leave(bk, all) };
+  }
+  if (name === 'rus' || name === 'lat') {
+    // Пуля летит вдоль ряда до первого кирпича; кирпич сгорает в несколько стадий (12 -> 19 -> 20 -> пусто),
+    // поэтому держим огонь, пока на его месте не станет пусто.
+    const dx = name === 'lat' ? 1 : -1, row = before & ~31;
+    let j = -1;
+    for (let x = (before & 31) + dx; x >= 0 && x < 32; x += dx) { const t = bk.mem[A.MAP + 2 * (row + x)]; if (t === T.wall) break; if (t === T.brick) { j = row + x; break; } }
+    if (j < 0) return null;
+    let hold = 0, wait = 0;
+    bk.key(BK.KEY[name]); bk.keyDown = true;
+    while (hold < 150 && bk.mem[A.MAP + 2 * j] !== T.empty) { step(); hold++; }
+    bk.keyDown = false;
+    if (bk.mem[A.MAP + 2 * j] !== T.empty) return null;
+    for (; wait < 4; wait++) step();
+    return { key: name, hold, wait };
+  }
+  const bit = GO.find(g => g[0] === name)[1];
+  if (!(c & bit) || !(c & FLOOR)) return null;
+  let hold = 0, wait = 0;
+  bk.key(BK.KEY[name]); bk.keyDown = true;
+  while (hold < 100 && heroAt(bk) === before) { step(); hold++; }
+  bk.keyDown = false;
+  if (heroAt(bk) === before) return null;
+  while (falling(bk) && wait < 300) { step(); wait++; }
+  return { key: name, hold, wait: wait + leave(bk, all) };
+}
+// Встал на выход: уровень сменится сам секунды через полторы, если выход уже открыт.
+function leave(bk, all) {
+  const at = heroAt(bk), level = K.level(bk);
+  if (bk.mem[A.MAP + 2 * at] !== T.exit || all && K.find(bk, T.chest).length) return 0;
+  let wait = 0;
+  while (K.level(bk) === level && wait < 400) { bk.run(CHUNK); wait++; }
+  return wait;
+}
+// Какие ходы вообще стоит пробовать из снимка: по битам клетки героя и кирпичам рядом.
+function candidates(snap) {
+  const m = snap.mem, at = ((m[A.HERO] | m[A.HERO + 1] << 8) - A.MAP) >> 1, c = m[A.MAP + 2 * at] | m[A.MAP + 2 * at + 1] << 8;
+  const out = GO.filter(([, bit]) => c & bit && c & FLOOR).map(([name]) => name);
+  // Пуля летит вдоль своего ряда до стены: стрелять есть смысл, если по пути есть кирпич.
+  const hits = dx => { for (let c = (at & 31) + dx; c >= 0 && c < 32; c += dx) { const t = m[A.MAP + 2 * ((at & ~31) + c)]; if (t === T.brick) return true; if (t === T.wall) return false; } return false; };
+  if (hits(1)) out.push('lat');
+  if (hits(-1)) out.push('rus');
+  out.push('wait');
+  return out;
+}
+function replay(bk, plan) {
+  for (const m of plan) {
+    if (m.key) { bk.key(BK.KEY[m.key]); bk.keyDown = true; }
+    for (let i = 0; i < m.hold; i++) bk.run(CHUNK);
+    bk.keyDown = false;
+    for (let i = 0; i < m.wait; i++) bk.run(CHUNK);
+  }
+}
+
+// Двоичная куча по f.
+function heap() {
+  const a = [];
+  return {
+    get size() { return a.length; },
+    push(x) { a.push(x); let i = a.length - 1; while (i) { const p = i - 1 >> 1; if (a[p].f <= a[i].f) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } },
+    pop() {
+      const top = a[0], last = a.pop();
+      if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && a[l].f < a[m].f) m = l; if (r < a.length && a[r].f < a[m].f) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } }
+      return top;
+    },
+  };
+}
+
+// Найти план до следующего уровня. bk не меняется. game - 'klad1' и т. п.
+function solve(bk, { game = 'klad1', speed = 4, maxNodes = 20000, trace = null } = {}) {
+  const all = game === 'klad2' || game === 'klad3', level = K.level(bk), lives = K.lives(bk);
+  const sim = Object.create(Object.getPrototypeOf(bk));
+  Object.assign(sim, bk); sim.mem = bk.mem.slice(); sim.r = bk.r.slice(); sim.onSpeaker = null;
+  // Уровень раскладывается не сразу: ждём, пока биты клеток перестанут меняться и герой встанет.
+  const bits = () => { let n = 0; for (let i = 0; i < N; i++) if (sim.mem[A.MAP + 2 * i + 1]) n++; return n; };
+  for (let same = 0, last = -1; same < 20 || falling(sim);) { sim.run(CHUNK); const b = bits(); same = b === last ? same + 1 : 0; last = b; }
+  const lead = Math.round((sim.cycles - bk.cycles) / CHUNK), start = sim.save();
+  // Две модели оценки: осторожная (кирпич обходят только сбоку) и смелая (в прожжённый можно и провалиться).
+  // Смелая видит хитрые ходы, но часто обещает путь, которого нет; поэтому сначала осторожная.
+  let nodes = 0;
+  for (const down of MODELS) {
+    sim.load(start);
+    const r = search(sim, { all, level, lives, speed, lead, down, maxNodes, trace });
+    nodes += r.nodes;
+    if (r.plan) return { ok: true, plan: r.plan, nodes, down };
+  }
+  return { ok: false, plan: null, nodes };
+}
+function search(sim, { all, level, lives, speed, lead, down, maxNodes, trace }) {
+  const open = heap(), seen = new Set([stateKey(sim)]);
+  open.push({ snap: sim.save(), plan: lead ? [{ key: null, hold: 0, wait: lead }] : [], g: 0, h: estimate(sim, all, down), f: 0, at: heroAt(sim), from: -1 });
+  let nodes = 0;
+  while (open.size && nodes < maxNodes) {
+    const n = open.pop();
+    if (trace) trace(n, sim, nodes, down);
+    for (const name of candidates(n.snap)) {
+      sim.load(n.snap); nodes++;
+      const m = act(sim, name, speed, all);
+      if (!m) continue;
+      const plan = [...n.plan, m];
+      // уровень пройден: номер вырос, или герой на выходе (после последнего уровня номер не растёт,
+      // а игра обнуляет попытки, пересчитывая их в очки, - это не смерть)
+      if (K.level(sim) > level || sim.mem[A.MAP + 2 * heroAt(sim)] === T.exit) return { plan, nodes };
+      if (K.lives(sim) < lives) continue;
+      const key = stateKey(sim);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const h = estimate(sim, all, down);
+      // Выстрел, который не приблизил к цели (кирпич не на пути), и ожидание - дорогие ходы:
+      // иначе каждый прожжённый кирпич и каждая стадия его зарастания плодят новые состояния.
+      const cost = 1 + (name === 'wait' ? WAITCOST : (name === 'rus' || name === 'lat') && h >= n.h ? SHOTCOST : 0);
+      open.push({ snap: sim.save(), plan, g: n.g + cost, h, f: n.g + cost + W * h, at: heroAt(sim), from: n.at, move: name });
+    }
+  }
+  return { plan: null, nodes };
+}
+
+const KladBot = { solve, replay, moves, land, dig, estimate };
+if (node) module.exports = KladBot; else root.KladBot = KladBot;
+})(this);

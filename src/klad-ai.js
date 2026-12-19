@@ -9,7 +9,7 @@
 const K = typeof module !== 'undefined' ? require('./klad.js') : root.Klad;
 const { A, T } = K;
 // Биты в старшем байте клетки, по коду человечков: куда можно идти и есть ли опора.
-const RIGHT = 0o100000, LEFT = 0o40000, UP = 0o20000, DOWN = 0o10000, FLOOR = 0o4000;
+const RIGHT = 0o100000, LEFT = 0o40000, UP = 0o20000, DOWN = 0o10000, FLOOR = 0o4000, THROUGH = 0o2000;
 const FALLING = 8, N = 704, FAR = 1e9;
 const MEN = [{ a: 0o14430, aim: A.AIM1, goal: A.GOAL1 }, { a: 0o14440, aim: A.AIM2, goal: A.GOAL2 }];
 // По скорости 1..4: как часто ошибается и за сколько шагов слышит героя.
@@ -34,7 +34,12 @@ function moves(cell, i) {
   const c = cell[i], out = [];
   const deadly = j => { const t = cell[j] & 255; return t === T.water || t === T.deep; };
   const go = j => { if (!deadly(j)) out.push(j); };
-  if (!(c & FLOOR)) { if (i + 32 < N) go(i + 32); return out; }   // без опоры только падать
+  if (!(c & FLOOR)) {                     // без опоры падает, пока клетки сквозные (0o2000)
+    let j = i + 32;
+    while (j < N && cell[j] & THROUGH && !deadly(j)) j += 32;
+    if (j < N) go(j);
+    return out;
+  }
   if (c & RIGHT && (i & 31) < 31 && (cell[i + 1] & 255) !== T.wall) go(i + 1);
   if (c & LEFT && (i & 31) > 0 && (cell[i - 1] & 255) !== T.wall) go(i - 1);
   if (c & UP && i >= 32) go(i - 32);

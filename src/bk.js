@@ -325,6 +325,14 @@ class BK {
 
   run(cycles) { const end = this.cycles + cycles; while (this.cycles < end) this.step(); }
 
+  // Снимок и откат всего состояния машины: бот перебирает ходы на копиях.
+  save() {
+    const s = {};
+    for (const [k, v] of Object.entries(this)) if (k !== 'onSpeaker') s[k] = ArrayBuffer.isView(v) ? v.slice() : v;
+    return s;
+  }
+  load(s) { for (const [k, v] of Object.entries(s)) if (ArrayBuffer.isView(v)) this[k].set(v); else this[k] = v; }
+
   // Цветной экран 256x256 в буфер Uint32 (ABGR).
   render(out, pal) {
     const off = (this.scroll & 255) - 0o330, rows = this.scroll & 0o1000 ? 256 : 64;
