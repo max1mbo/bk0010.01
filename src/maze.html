@@ -111,16 +111,18 @@ function describe() {
   $('term').hidden = !cl; $('hdBtn').hidden = cl; $('restart').hidden = mode !== 'play'; $('toMenu').hidden = mode === 'menu';
   $('hdBtn').setAttribute('aria-pressed', save.hd); $('sound').setAttribute('aria-pressed', save.sound);
   hdC.classList.toggle('off', !save.hd || cl);
-  $('where').innerHTML = cl ? 'SP13 на ДВК: <kbd>Д</kbd> - начать, ходить <kbd>8 4 6 2</kbd> или стрелками, имя на доску почёта - латиницей, <kbd>Enter</kbd>'
-    : '<kbd>← → ↑ ↓</kbd> ходить, <kbd>P</kbd> пауза, <kbd>G</kbd> HD';
+  $('where').innerHTML = cl ? 'SP13 на ДВК: <kbd>Д</kbd> - начать, ходить <kbd>8 4 5 6</kbd> или стрелками, <kbd>K</kbd> - заново, имя на доску почёта - латиницей, <kbd>Enter</kbd>'
+    : '<kbd>← → ↑ ↓</kbd> или <kbd>8 4 5 6</kbd> ходить, <kbd>P</kbd> пауза, <kbd>G</kbd> HD';
   document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(save[g.dataset.opt]) === b.dataset.v)));
 }
 function setPause(on) { if (mode !== 'play' || game.over) return; paused = on; show(on ? 'pause' : null); if (on) setTimeout(() => $('resume').focus(), 50); }
 
 // ---- клавиатура ----
-const DIR = { ArrowRight: 0, KeyL: 0, KeyD: 0, ArrowDown: 1, KeyK: 1, KeyS: 1, ArrowLeft: 2, KeyJ: 2, KeyA: 2, ArrowUp: 3, KeyI: 3, KeyW: 3 };
+// как в SP13: 8 вверх, 4 влево, 5 вниз, 6 вправо - и на цифровом блоке, и в верхнем ряду
+const DIR = { ArrowRight: 0, KeyL: 0, KeyD: 0, Numpad6: 0, Digit6: 0, ArrowDown: 1, KeyK: 1, KeyS: 1, Numpad5: 1, Digit5: 1,
+  ArrowLeft: 2, KeyJ: 2, KeyA: 2, Numpad4: 2, Digit4: 2, ArrowUp: 3, KeyI: 3, KeyW: 3, Numpad8: 3, Digit8: 3 };
 const held = { keys: [], clear() { this.keys = []; } };
-const ARROW = { ArrowUp: '8', ArrowDown: '2', ArrowLeft: '4', ArrowRight: '6' };
+const ARROW = { ArrowUp: '8', ArrowDown: '5', ArrowLeft: '4', ArrowRight: '6' };   // клавиши SP13
 // что отправить в терминал: стрелки - цифры, буквы - латиницей заглавными (как на 15ИЭ без КОИ-7)
 function termCode(e) {
   if (ARROW[e.code]) return ARROW[e.code].charCodeAt(0);
