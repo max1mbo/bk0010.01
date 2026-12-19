@@ -48,3 +48,18 @@ test('в обычном режиме человечки ходят, а вода 
   b.key(BK.KEY.right); sec(b, 2); assert.notEqual(b.rw(K.A.E1), e);
   b.key(BK.KEY.right); b.keyDown = true; sec(b, 8); assert.ok(K.lives(b) < 5);
 });
+test('без щелчка клавиш: стрелки не пищат, а звуки игры остались', () => {
+  const beeps = quiet => {
+    const b = K.start(roms, 'klad1', { level: 4, speed: 2 }); if (quiet) K.quietKeys(b);
+    let pc = 0, rom = 0, game = 0; const step = b.step.bind(b); b.step = function () { pc = this.r[7]; step(); };
+    b.onSpeaker = () => { if (pc === 0o102062 || pc === 0o102074) rom++; else if (pc < 0o100000) game++; };   // щелчок Монитора и звуки игры
+    const keys = ['right', 'up', 'left', 'down', 'rus', 'lat'], lives = K.lives(b);
+    for (let i = 0; i < 22; i++) { b.key(BK.KEY[keys[i % 6]]); b.keyDown = true; sec(b, 0.3); b.keyDown = false; sec(b, 0.1); }
+    assert.ok(K.lives(b) < lives, 'герой погиб - играла мелодия');
+    return { rom, game };
+  };
+  const loud = beeps(false), q = beeps(true);
+  assert.ok(loud.rom > 0, 'Монитор щёлкает на каждое нажатие');
+  assert.equal(q.rom, 0);
+  assert.equal(q.game, loud.game, 'звуки игры те же');
+});

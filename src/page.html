@@ -118,6 +118,7 @@ function boot(m) {
   mode = m; input.clear(); won = false; paused = false; hidePanels();
   if (m === 'kid') {
     bk = Klad.start(ROMS, save.game, { level: save.level, speed: save.speed, sleep: save.enemies === 'sleep' });
+    Klad.quietKeys(bk);
     brain = save.enemies === 'smart' && save.game !== 'school' ? KladAI.attach(bk, { speed: save.speed }) : null;
     baseLives = Klad.lives(bk); shown = save.level;
   } else {

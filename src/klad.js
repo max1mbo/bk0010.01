@@ -158,6 +158,11 @@ function sleepEnemies(bk) {
   ww(bk, A.AI1, 0o207); ww(bk, A.AI2, 0o207);       // RTS PC
 }
 
+// Монитор БК щёлкает пищалкой на каждое нажатие (ПЗУ 102052-102110), а стрелки жмут без конца - выходит писк.
+// Щелчок остаётся, только беззвучный: первая запись в 177716 становится сравнением той же длины.
+// Число 320 в команде не трогаем: звуки самого «Клада» берут его отсюда (MOV @#102064,@#177716).
+const quietKeys = bk => ww(bk, 0o102062, 0o022737);   // MOV #320,@#177716 -> CMP #320,@#177716
+
 // Пройти заставку и правила, чтобы игра началась сразу с нужного уровня.
 function start(roms, id, { level = 1, speed = 4, sleep = false } = {}) {
   const bk = BK.boot(roms.monitor, roms[GAMES[id].rom]), sec = s => bk.run(BK.CPU_HZ * s);
@@ -194,6 +199,6 @@ function find(bk, type) {
   for (let i = 0; i < 704; i++) if (bk.mem[A.MAP + i * 2] === type) out.push([i >> 5, i & 31]);
   return out;
 }
-const Klad = { A, T, GAMES, LESSONS, start, jump, level, lives, setLives, hero, find, canClimb, installMap };
+const Klad = { A, T, GAMES, LESSONS, start, jump, level, lives, setLives, hero, find, canClimb, installMap, quietKeys };
 if (typeof module !== 'undefined') module.exports = Klad; else root.Klad = Klad;
 })(this);
