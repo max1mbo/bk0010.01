@@ -71,6 +71,12 @@ kbd { font: inherit; color: var(--y); }
       <div id="packs" style="display:contents"></div>
       <button id="closeLevels">Назад</button>
     </div>
+    <div id="watchMenu" class="panel" hidden>
+      <h2>Бот играет сам</h2>
+      <p style="margin:0;max-width:30em">Он нашёл эти прохождения перебором ходов на копиях машины и теперь повторяет их такт в такт. Скорость - самая быстрая.</p>
+      <div id="sets" class="row" style="flex-direction:column"></div>
+      <button id="closeWatch">Назад</button>
+    </div>
     <div id="msg" class="panel" hidden><h2></h2><p></p><button class="big" id="msgBtn">Дальше</button></div>
   </div>
   <div id="bar">
@@ -124,13 +130,13 @@ function boot(m) {
     brain = save.enemies === 'smart' && save.game !== 'school' ? KladAI.attach(bk, { speed: save.speed }) : null;
     baseLives = Klad.lives(bk); shown = save.level;
   } else if (m === 'watch') {
-    brain = null; bk = Klad.start(ROMS, 'klad1', { level: watch.level, speed: 1, sleep: true }); watch.begin();
+    brain = null; bk = Klad.start(ROMS, watch.game, { level: watch.level, speed: 1, sleep: !watch.walk }); watch.begin();
   } else {
     brain = null; bk = BK.boot(ROMS.monitor, ROMS.klad1); if (m === 'title') { bk.run(BK.CPU_HZ * 2); $('menu').hidden = false; } }
   bk.onSpeaker = audio.toggle; audio.reset(bk); describe();
   if (m === 'title') $('play').focus(); else document.activeElement.blur();
 }
-function hidePanels() { for (const p of ['menu', 'levels', 'msg']) $(p).hidden = true; }
+function hidePanels() { for (const p of ['menu', 'levels', 'watchMenu', 'msg']) $(p).hidden = true; }
 function describe() {
   const kid = mode === 'kid';
   Touch.use(mode === 'title' || mode === 'watch' ? null : mode);
@@ -138,7 +144,7 @@ function describe() {
   $('toMenu').hidden = mode === 'title';
   $('hint').setAttribute('aria-pressed', save.hint); $('sound').setAttribute('aria-pressed', save.sound);
   $('hdBtn').setAttribute('aria-pressed', save.hd); $('hd').classList.toggle('off', !save.hd);
-  $('where').innerHTML = mode === 'watch' ? `Играет бот: «Клад» · уровень <b>${watch.level}</b> из 20 · <kbd>Esc</kbd> - меню`
+  $('where').innerHTML = mode === 'watch' ? `Играет бот: ${watch.title()} · уровень <b>${watch.level}</b> · <kbd>Esc</kbd> - меню`
     : kid ? `${GAMES[save.game].title} · уровень <b>${save.level}</b> из ${GAMES[save.game].levels}`
     : mode === 'classic' ? 'Оригинал 1987 года: <kbd>Enter</kbd>, скорость <kbd>1-4</kbd>, стрелки, огонь <kbd>Z</kbd> <kbd>X</kbd>'
     : 'Стрелки или <kbd>I J K L</kbd> - ходить, <kbd>пробел</kbd> - стрелять, <kbd>G</kbd> - старая и новая картинка';
@@ -181,7 +187,7 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   audio.wake();
   if (e.code === 'Escape') {
-    if (!$('levels').hidden) closeLevels(); else if (mode !== 'title') boot('title');
+    if (!$('levels').hidden) closeLevels(); else if (!$('watchMenu').hidden) closeWatch(); else if (mode !== 'title') boot('title');
     return;
   }
   if (e.code === 'KeyG' && !e.repeat) return $('hdBtn').click();
@@ -227,8 +233,8 @@ function drawHD(t) {
   const w = Math.min(2048, Math.round(hdC.clientWidth * devicePixelRatio)), h = Math.round(w / 1.484);
   if (hdC.width !== w || hdC.height !== h) { hdC.width = w; hdC.height = h; }
   const kid = mode === 'kid', bot = mode === 'watch';
-  hd.draw(bk, t, { playing: kid || bot, id: kid ? save.game : bot ? 'klad1' : mode,
-    title: kid ? `${GAMES[save.game].title} · ${save.level}` : bot ? `Бот · Клад · ${watch.level}` : '' });
+  hd.draw(bk, t, { playing: kid || bot, id: kid ? save.game : bot ? watch.game : mode,
+    title: kid ? `${GAMES[save.game].title} · ${save.level}` : bot ? `Бот · ${GAMES[watch.game].title} · ${watch.level}` : '' });
 }
 function draw(t) {
   drawHD(t);
@@ -271,7 +277,17 @@ function restart() { if (mode !== 'kid' || paused) return; input.clear(); Klad.j
 // ---- меню ----
 $('play').onclick = () => { audio.wake(); boot('kid'); };
 $('classic').onclick = () => { audio.wake(); boot('classic'); };
-$('watch').onclick = () => { audio.wake(); watch.level = 1; boot('watch'); };
+$('watch').onclick = () => {
+  $('sets').replaceChildren(...Object.keys(PLANS).map(set => {
+    const b = document.createElement('button'), [game, walk] = set.split('-'), n = Object.keys(PLANS[set]).length;
+    b.textContent = `${GAMES[game].title}${walk ? ', человечки ходят' : ''} - ${n} из ${GAMES[game].levels}`;
+    b.onclick = () => { audio.wake(); watch.choose(set); };
+    return b;
+  }));
+  $('watchMenu').hidden = false; $('sets').firstChild?.focus();
+};
+$('closeWatch').onclick = closeWatch;
+function closeWatch() { $('watchMenu').hidden = true; $('watch').focus(); }
 $('toMenu').onclick = () => boot('title');
 $('again').onclick = e => { e.currentTarget.blur(); restart(); };
 $('hint').onclick = e => { save.hint = !save.hint; store(); describe(); e.currentTarget.blur(); };
@@ -301,16 +317,23 @@ $('openLevels').onclick = () => {
   drawOpts(); $('levels').hidden = false;
 };
 
-// ---- «Смотреть»: бот проходит «Клад» по заранее найденным планам (node plans.js) ----
+// ---- «Смотреть»: бот проходит уровни по заранее найденным планам (node plans.js) ----
 // План годится только такт в такт: тот же старт уровня и ровно по 30000 тактов между нажатиями.
+// Набор - игра и человечки: 'klad1' (спят), 'klad1-walk' (ходят, как в оригинале). Уровни без плана пропускаем.
 const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 const watch = {
-  level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
-  begin() {
-    this.plan = PLANS.klad1?.[this.level] || null; this.i = this.phase = this.left = this.acc = this.idle = 0;
-    if (!this.plan) message(`Уровень ${this.level}`, 'Этот уровень бот пока пройти не умеет.', 'Дальше', () => this.next());
+  set: 'klad1', game: 'klad1', walk: false, levels: [], at: 0, level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
+  title() { return `«${GAMES[this.game].title}»${this.walk ? ', человечки ходят' : ''}`; },
+  choose(set) {
+    const [game, walk] = set.split('-');
+    Object.assign(this, { set, game, walk: !!walk, levels: Object.keys(PLANS[set]).map(Number).sort((a, b) => a - b), at: 0 });
+    this.level = this.levels[0]; boot('watch');
   },
-  next() { if (++this.level > 20) message('Бот прошёл «Клад»!', 'Все уровни, какие он умеет.', 'В меню', () => boot('title')); else boot('watch'); },
+  begin() { this.plan = PLANS[this.set][this.level]; this.i = this.phase = this.left = this.acc = this.idle = 0; },
+  next() {
+    if (++this.at < this.levels.length) { this.level = this.levels[this.at]; return boot('watch'); }
+    message('Всё!', `Бот показал все уровни, какие умеет: ${this.levels.length} из ${GAMES[this.game].levels}.`, 'В меню', () => boot('title'));
+  },
   // нажать, держать, отпустить, подождать - как при поиске
   step() {
     const p = this.plan;
@@ -327,7 +350,7 @@ const watch = {
       this.step(); bk.run(30000);
       const [r, c] = Klad.hero(bk), onExit = bk.mem[Klad.A.MAP + (r * 32 + c) * 2] === T.exit;
       // уровень пройден: номер вырос, а на последнем - оригинал досчитал попытки в очки
-      if (Klad.level(bk) > this.level || this.level === 20 && onExit && Klad.lives(bk) === 0) return this.next();
+      if (Klad.level(bk) > this.level || this.level === GAMES[this.game].levels && onExit && Klad.lives(bk) === 0) return this.next();
       if (this.idle > 600) return message('Бот сбился', 'План кончился, а уровень не пройден.', 'Дальше', () => this.next());
     }
   }

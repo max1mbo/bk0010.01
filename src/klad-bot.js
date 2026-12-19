@@ -189,6 +189,14 @@ function estimate(bk, all, down = true) {
   if (d >= FAR) d = 500;
   return chests.length * 40 + d;
 }
+// После ключа дальше дороги нет (ни к кладу, ни к выходу) - ключ взят не так.
+function stuck(bk, all, down) {
+  const cell = cells(bk), goals = [];
+  for (let i = 0; i < N; i++) { const t = cell[i] & 255; if (all ? t === T.chest : t === T.exit) goals.push(i); }
+  if (all && !goals.length) for (let i = 0; i < N; i++) if ((cell[i] & 255) === T.exit) goals.push(i);
+  const d = dig(cell, heroAt(bk), true, down, goals);
+  return goals.every(i => d[i] >= FAR);
+}
 // Состояние: герой, оба человечка и вся карта (клады, ключ, двери, прожжённые кирпичи). Стадии горения и
 // зарастания кирпича (19..23) не различаются: «открыт» - и всё; из таких состояний остаётся первое, самое раннее.
 const stateKey = bk => {
@@ -334,7 +342,7 @@ function search(sim, { all, level, speed, lead = 0, plan0 = null, down, maxNodes
       // а игра обнуляет попытки, пересчитывая их в очки, - это не смерть)
       if (goal === 'level' && (K.level(sim) > level || sim.mem[A.MAP + 2 * heroAt(sim)] === T.exit)) return { plan, nodes };
       if (sim.died) continue;
-      if (goal === 'key' && !K.find(sim, T.key).length) return { plan, nodes, snap: sim.save() };
+      if (goal === 'key' && !K.find(sim, T.key).length) { if (stuck(sim, all, down)) continue; return { plan, nodes, snap: sim.save() }; }
       const key = stateKey(sim);
       if (seen.has(key)) continue;
       seen.add(key);
