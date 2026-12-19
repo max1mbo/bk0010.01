@@ -23,7 +23,8 @@ html, body { height: 100%; margin: 0; background: #000; color: var(--ink); overf
 #bar { width: 100%; min-height: 64px; padding: 10px 20px; display: flex; gap: 10px; align-items: center; }
 #where { flex: 1; min-width: 0; } #where b { color: var(--y); font-weight: normal; }
 button { font: inherit; color: var(--ink); background: #101810; border: 2px solid #3a5a3a; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
-button:hover { border-color: var(--g); }
+button:hover:not(:disabled) { border-color: var(--g); }
+button:disabled { opacity: .3; cursor: default; }
 button:focus-visible { outline: 3px solid var(--y); outline-offset: 2px; }
 button[aria-pressed=true] { background: var(--g); border-color: var(--g); color: #001800; }
 button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-color: var(--g); color: #001800; }
@@ -33,8 +34,8 @@ button.big:hover { background: #40ff40; }
 .panel[hidden] { display: none; }
 #menu { justify-content: flex-end; background: linear-gradient(transparent 55%, #000 78%); padding-bottom: 3%; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
-#levels { justify-content: flex-start; background: #000; gap: 14px; }
-#levels h2, #msg h2 { margin: 0; font-weight: normal; color: var(--y); }
+#levels, #watchMenu { justify-content: flex-start; background: #000; gap: 14px; }
+#levels h2, #watchMenu h2, #msg h2 { margin: 0; font-weight: normal; color: var(--y); }
 .pack { display: grid; grid-template-columns: 250px 1fr; gap: 12px; width: 100%; max-width: 940px; text-align: left; align-items: center; }
 .pack .nums { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
 .pack .nums button { padding: 4px 0; }
@@ -74,7 +75,7 @@ kbd { font: inherit; color: var(--y); }
     <div id="watchMenu" class="panel" hidden>
       <h2>Бот играет сам</h2>
       <p style="margin:0;max-width:30em">Он нашёл эти прохождения перебором ходов на копиях машины и теперь повторяет их такт в такт. Скорость - самая быстрая.</p>
-      <div id="sets" class="row" style="flex-direction:column"></div>
+      <div id="sets" style="display:contents"></div>
       <button id="closeWatch">Назад</button>
     </div>
     <div id="msg" class="panel" hidden><h2></h2><p></p><button class="big" id="msgBtn">Дальше</button></div>
@@ -278,13 +279,22 @@ function restart() { if (mode !== 'kid' || paused) return; input.clear(); Klad.j
 $('play').onclick = () => { audio.wake(); boot('kid'); };
 $('classic').onclick = () => { audio.wake(); boot('classic'); };
 $('watch').onclick = () => {
+  // по строке на набор: номера уровней, где у бота есть план; с какого нажмёшь - оттуда и подряд
   $('sets').replaceChildren(...Object.keys(PLANS).map(set => {
-    const b = document.createElement('button'), [game, walk] = set.split('-'), n = Object.keys(PLANS[set]).length;
-    b.textContent = `${GAMES[game].title}${walk ? ', человечки ходят' : ''} - ${n} из ${GAMES[game].levels}`;
-    b.onclick = () => { audio.wake(); watch.choose(set); };
-    return b;
+    const row = document.createElement('div'), nums = document.createElement('div'), t = document.createElement('span');
+    const [game, walk] = set.split('-'), title = `${GAMES[game].title}${walk ? ', человечки ходят' : ''}`;
+    row.className = 'pack'; nums.className = 'nums';
+    t.textContent = `${title} (${Object.keys(PLANS[set]).length} из ${GAMES[game].levels})`;
+    for (let n = 1; n <= GAMES[game].levels; n++) {
+      const b = document.createElement('button'), has = !!PLANS[set][n];
+      b.textContent = n; b.disabled = !has;
+      b.setAttribute('aria-label', `${title}, уровень ${n}${has ? '' : ' - бот пока не умеет'}`);
+      b.onclick = () => { audio.wake(); watch.choose(set, n); };
+      nums.append(b);
+    }
+    row.append(t, nums); return row;
   }));
-  $('watchMenu').hidden = false; $('sets').firstChild?.focus();
+  $('watchMenu').hidden = false; $('sets').querySelector('button:not(:disabled)')?.focus();
 };
 $('closeWatch').onclick = closeWatch;
 function closeWatch() { $('watchMenu').hidden = true; $('watch').focus(); }
@@ -324,10 +334,10 @@ const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 const watch = {
   set: 'klad1', game: 'klad1', walk: false, levels: [], at: 0, level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
   title() { return `«${GAMES[this.game].title}»${this.walk ? ', человечки ходят' : ''}`; },
-  choose(set) {
-    const [game, walk] = set.split('-');
-    Object.assign(this, { set, game, walk: !!walk, levels: Object.keys(PLANS[set]).map(Number).sort((a, b) => a - b), at: 0 });
-    this.level = this.levels[0]; boot('watch');
+  choose(set, from) {
+    const [game, walk] = set.split('-'), levels = Object.keys(PLANS[set]).map(Number).sort((a, b) => a - b);
+    Object.assign(this, { set, game, walk: !!walk, levels, at: Math.max(0, levels.indexOf(from)) });
+    this.level = levels[this.at]; boot('watch');
   },
   begin() { this.plan = PLANS[this.set][this.level]; this.i = this.phase = this.left = this.acc = this.idle = 0; },
   next() {
