@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// node build.js - собирает сайт в dist/: выбор игры, klad/ и tetris/
+// node build.js - собирает сайт в dist/: выбор игры, klad/, tetris/, tower/ и maze/
 const fs = require('fs'), r = f => fs.readFileSync(`${__dirname}/${f}`);
 const b64 = files => JSON.stringify(Object.fromEntries(Object.entries(files).map(([k, f]) => [k, r('roms/' + f).toString('base64')])));
 const inline = (page, parts) => Object.entries(parts).reduce((h, [k, v]) => h.replace(k, () => v), r(page).toString());
@@ -13,4 +13,7 @@ out('tetris/index.html', inline('src/tetris.html', {
 out('tower/index.html', inline('src/tower.html', {
   '/*TOUCH*/': r('src/touch.js'), '/*AUDIO*/': r('src/bkaudio.js'), '/*TOWER*/': r('src/tower.js'), '/*VIEW*/': r('src/tower-view.js'),
   '/*ROMS*/{}': b64({ monitor: 'monitor.rom' }) }));
+out('maze/index.html', inline('src/maze.html', {
+  '/*TOUCH*/': r('src/touch.js'), '/*BK*/': r('src/bk.js'), '/*AUDIO*/': r('src/bkaudio.js'), '/*RT11*/': r('src/rt11.js'), '/*MAZE*/': r('src/maze.js'), '/*VIEW*/': r('src/maze-view.js'),
+  '/*ROMS*/{}': b64({ monitor: 'monitor.rom', sp13: 'sp13.sav' }) }));
 out('index.html', r('src/index.html').toString());

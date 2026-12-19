@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Лабиринт</title>
+<style>
+:root { --g: #00e000; --y: #ffd830; --ink: #e8f0e0; --ar: 4 / 3; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: #000; color: var(--ink); overflow: hidden; font: 18px/1.35 "PT Mono", Menlo, Consolas, monospace; }
+#app { height: 100%; display: grid; grid-template-rows: 1fr auto; justify-items: center; }
+#stage { position: relative; align-self: center; width: min(100vw, calc((100vh - 64px) * 4 / 3)); aspect-ratio: 4 / 3; }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#bk { image-rendering: pixelated; }
+#term { image-rendering: auto; background: #040a05; filter: drop-shadow(0 0 2px rgba(110,255,140,.6)) brightness(1.05); border-radius: 14px; }
+#term[hidden] { display: none; }
+#hd { transition: clip-path .7s cubic-bezier(.6,0,.2,1); clip-path: inset(0 0 0 0); }
+#hd.off { clip-path: inset(0 100% 0 0); }
+@media (prefers-reduced-motion: reduce) { #hd { transition: none; } }
+#bar { width: 100%; min-height: 64px; padding: 10px 20px; display: flex; gap: 10px; align-items: center; }
+#where { flex: 1; min-width: 0; }
+kbd { font: inherit; color: var(--y); }
+button, a.btn { font: inherit; color: var(--ink); background: #101810; border: 2px solid #3a5a3a; border-radius: 6px; padding: 7px 14px; cursor: pointer; text-decoration: none; }
+button:hover, a.btn:hover { border-color: var(--g); }
+button:focus-visible, a.btn:focus-visible { outline: 3px solid var(--y); outline-offset: 2px; }
+button[aria-pressed=true] { background: var(--g); border-color: var(--g); color: #001800; }
+button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-color: var(--g); color: #001800; }
+.panel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(0,0,0,.8); text-align: center; padding: 20px; }
+.panel[hidden] { display: none; }
+.panel h1 { margin: 0; font-size: 64px; color: #ffd830; letter-spacing: .12em; font-weight: normal; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
+@media (max-width: 760px) { #where { display: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="bk"></canvas>
+    <canvas id="hd"></canvas>
+    <canvas id="term" hidden></canvas>
+    <div id="menu" class="panel">
+      <h1>ЛАБИРИНТ</h1>
+      <button class="big" id="play">Играть</button>
+      <div class="row">Режим: <span class="row" data-opt="kid"><button data-v="true">для малышей</button><button data-v="false">посложнее</button></span></div>
+      <p style="margin:0;max-width:640px;color:#a8c8b8">Собери все монетки в саду. Человечки ходят следом - не попадайся! Сундучок их усыпляет: спящего можно прогнать домой.</p>
+      <div class="row"><button id="classic">Как на ДВК</button><a class="btn" id="home" href="../" hidden>Все игры</a></div>
+    </div>
+    <div id="pause" class="panel" hidden><h1>ПАУЗА</h1><button class="big" id="resume">Дальше</button></div>
+    <div id="over" class="panel" hidden><h1>КОНЕЦ</h1><p id="overText"></p><button class="big" id="again">Ещё раз</button></div>
+  </div>
+  <div id="bar">
+    <span id="where"></span>
+    <button id="hdBtn" title="G">HD</button>
+    <button id="restart" title="R">Сначала</button>
+    <button id="sound" title="M">Звук</button>
+    <button id="toMenu" title="Esc">Меню</button>
+  </div>
+</div>
+<script>/*TOUCH*/</script>
+<script>/*BK*/</script>
+<script>/*AUDIO*/</script>
+<script>/*RT11*/</script>
+<script>/*MAZE*/</script>
+<script>/*VIEW*/</script>
+<script>
+'use strict';
+const ROMS = Object.fromEntries(Object.entries(/*ROMS*/{}).map(([k, s]) => [k, Uint8Array.from(atob(s), c => c.charCodeAt(0))]));
+const $ = id => document.getElementById(id);
+const DEF = { hd: true, sound: true, kid: true, best: 0 };
+let save = { ...DEF };
+try { save = { ...DEF, ...JSON.parse(localStorage.getItem('maze') || '{}') }; } catch {}
+const store = () => { try { localStorage.setItem('maze', JSON.stringify(save)); } catch {} };
+if (location.protocol.startsWith('http')) $('home').hidden = false;
+Touch.setup({ layouts: {
+  play: { pad: 4, keys: [{ label: 'пауза', code: 'KeyP' }] },
+  classic: { pad: 4, keys: [{ label: 'Д', code: 'KeyD' }, { label: 'Н', code: 'KeyN' }, { label: 'Ввод', code: 'Enter' }] } } });
+
+const audio = BKAudio(() => save.sound);
+const bkView = MazeView.BKView($('bk'), ROMS.monitor), hdC = $('hd'), hdView = MazeView.HDView(hdC), term = MazeView.TermView($('term'), ROMS.monitor);
+let mode = 'menu', game = null, dvk = null, paused = false, hdUntil = 0, banner = '', clearAt = 0, bells = 0, coinN = 0;
+
+const sfx = {
+  coin: () => audio.tone(coinN++ % 2 ? 1568 : 1319, 0.025, 0, 0.3),
+  chest: () => [523, 784, 1047, 1568].forEach((f, i) => audio.tone(f, 0.06, i * 0.05, 0.5)),
+  shoo: () => [1047, 1319, 1568, 2093].forEach((f, i) => audio.tone(f, 0.04, i * 0.035, 0.5)),
+  caught: () => [659, 523, 392, 262].forEach((f, i) => audio.tone(f, 0.09, i * 0.09)),
+  rescue: () => [523, 659, 784].forEach((f, i) => audio.tone(f, 0.06, i * 0.07, 0.5)),
+  wake: () => audio.tone(330, 0.05, 0, 0.3),
+  clear: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => audio.tone(f, 0.1, i * 0.11)),
+  over: () => [392, 349, 330, 262].forEach((f, i) => audio.tone(f, 0.18, i * 0.2)),
+};
+
+// ---- режимы ----
+function show(id) { for (const p of ['menu', 'pause', 'over']) $(p).hidden = p !== id; }
+function start(level = 0, keep) {
+  mode = 'play'; paused = false; banner = ''; clearAt = 0; dvk = null;
+  game = new Maze.Maze({ level, kid: save.kid, lives: keep ? keep.lives : 3, score: keep ? keep.score : 0, seed: Date.now() % 1e6 });
+  show(null); held.clear(); describe();
+}
+function classic() {
+  mode = 'classic'; paused = false; dvk = new DVK(ROMS.sp13); bells = 0; term.reset(); show(null); describe();
+}
+function menu() { mode = 'menu'; dvk = null; game = new Maze.Maze({ level: 0, kid: true, seed: 7 }); show('menu'); describe(); setTimeout(() => $('play').focus(), 50); }
+function describe() {
+  Touch.use(mode === 'menu' ? null : mode);
+  const cl = mode === 'classic';
+  $('term').hidden = !cl; $('hdBtn').hidden = cl; $('restart').hidden = mode !== 'play'; $('toMenu').hidden = mode === 'menu';
+  $('hdBtn').setAttribute('aria-pressed', save.hd); $('sound').setAttribute('aria-pressed', save.sound);
+  hdC.classList.toggle('off', !save.hd || cl);
+  $('where').innerHTML = cl ? 'SP13 на ДВК: <kbd>Д</kbd> - начать, ходить <kbd>8 4 6 2</kbd> или стрелками, имя на доску почёта - латиницей, <kbd>Enter</kbd>'
+    : '<kbd>← → ↑ ↓</kbd> ходить, <kbd>P</kbd> пауза, <kbd>G</kbd> HD';
+  document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(save[g.dataset.opt]) === b.dataset.v)));
+}
+function setPause(on) { if (mode !== 'play' || game.over) return; paused = on; show(on ? 'pause' : null); if (on) setTimeout(() => $('resume').focus(), 50); }
+
+// ---- клавиатура ----
+const DIR = { ArrowRight: 0, KeyL: 0, KeyD: 0, ArrowDown: 1, KeyK: 1, KeyS: 1, ArrowLeft: 2, KeyJ: 2, KeyA: 2, ArrowUp: 3, KeyI: 3, KeyW: 3 };
+const held = { keys: [], clear() { this.keys = []; } };
+const ARROW = { ArrowUp: '8', ArrowDown: '2', ArrowLeft: '4', ArrowRight: '6' };
+// что отправить в терминал: стрелки - цифры, буквы - латиницей заглавными (как на 15ИЭ без КОИ-7)
+function termCode(e) {
+  if (ARROW[e.code]) return ARROW[e.code].charCodeAt(0);
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') return 13;
+  if (e.code === 'Backspace') return 127;
+  if (e.code === 'Space') return 32;
+  if (e.code.startsWith('Key')) return e.code.charCodeAt(3);
+  if (e.code.startsWith('Digit')) return e.code.charCodeAt(5);
+  if (e.code.startsWith('Numpad') && e.code.length === 7) return e.code.charCodeAt(6);
+  return e.key.length === 1 && e.key.charCodeAt(0) < 128 ? e.key.toUpperCase().charCodeAt(0) : 0;
+}
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  audio.wake();
+  if (e.code === 'Escape') { if (mode !== 'menu') menu(); return; }
+  if (mode === 'classic') { const c = termCode(e); if (c) { e.preventDefault(); dvk.key(c); } return; }
+  if (mode !== 'play') return;
+  const d = DIR[e.code];
+  if (d !== undefined) { e.preventDefault(); if (!e.repeat) { held.keys = held.keys.filter(k => k.code !== e.code); held.keys.push({ code: e.code, d }); } return; }
+  if (e.repeat) return;
+  if (e.code === 'KeyP') setPause(!paused);
+  if (e.code === 'KeyG') $('hdBtn').click();
+  if (e.code === 'KeyR') $('restart').click();
+  if (e.code === 'KeyM') $('sound').click();
+});
+addEventListener('keyup', e => { held.keys = held.keys.filter(k => k.code !== e.code); });
+addEventListener('blur', () => { held.clear(); if (mode === 'play') setPause(true); });
+
+// ---- кнопки ----
+$('play').onclick = () => { audio.wake(); start(0); };
+$('classic').onclick = () => { audio.wake(); classic(); };
+$('again').onclick = () => start(0);
+$('resume').onclick = () => setPause(false);
+$('restart').onclick = e => { e.currentTarget.blur(); if (mode === 'play') start(game.level); };
+$('toMenu').onclick = e => { e.currentTarget.blur(); menu(); };
+$('hdBtn').onclick = e => { save.hd = !save.hd; hdUntil = performance.now() + 900; store(); describe(); e.currentTarget.blur(); };
+$('sound').onclick = e => { save.sound = !save.sound; store(); describe(); e.currentTarget.blur(); audio.wake(); };
+document.querySelectorAll('[data-opt] button').forEach(b => b.onclick = () => { save[b.parentElement.dataset.opt] = JSON.parse(b.dataset.v); store(); describe(); });
+
+// ---- кадр ----
+let prev = 0, demoT = 0;
+function demo(dt) {                                    // в меню героиня бродит сама
+  const h = game.hero;
+  if ((demoT -= dt) < 0) { demoT = 0.6 + Math.random(); h.want = Math.random() * 4 | 0; }
+  game.tick(dt, {}); game.drain();
+  if (game.hero.state === 'caught' || game.won) game = new Maze.Maze({ level: 0, kid: true, seed: Math.random() * 1e6 | 0 });
+}
+function tick(t) {
+  const dt = Math.min(0.05, (t - prev) / 1000); prev = t;
+  if (mode === 'classic') {
+    dvk.run(dt * BK.CPU_HZ);
+    if (dvk.bell !== bells) { bells = dvk.bell; audio.tone(880, 0.08, 0, 0.4); }
+    term.draw(dvk);
+  } else {
+    if (mode === 'play' && !paused) {
+      const want = held.keys.length ? held.keys[held.keys.length - 1].d : -1;
+      game.tick(dt, { dir: want });
+      const evs = game.drain();
+      for (const e of evs) {
+        (sfx[e.type] || (() => {}))(e);
+        if (e.type === 'clear') { banner = game.level < 2 ? 'Молодец!' : 'Все монетки собраны!'; clearAt = t; }
+        if (e.type === 'over') { save.best = Math.max(save.best, game.score); store(); $('overText').textContent = `Очки: ${game.score}. Рекорд: ${save.best}.`; setTimeout(() => { show('over'); $('again').focus(); }, 1200); }
+      }
+      hdView.events(evs);
+      if (clearAt && t - clearAt > 3000) { save.best = Math.max(save.best, game.score); store(); start(game.level + 1, { lives: game.lives, score: game.score }); }
+    } else if (mode === 'menu') demo(dt);
+    const o = { title: mode === 'menu' ? 'ЛАБИРИНТ' : `Уровень ${game.level + 1}`, banner: paused ? '' : banner };
+    bkView.draw(game, t, o);
+    if (save.hd || t < hdUntil) {
+      const w = Math.min(2400, Math.round(hdC.clientWidth * devicePixelRatio)), h = Math.round(w * 3 / 4);
+      if (hdC.width !== w || hdC.height !== h) { hdC.width = w; hdC.height = h; }
+      hdView.draw(game, t, o);
+    }
+  }
+  requestAnimationFrame(tick);
+}
+menu(); requestAnimationFrame(tick);
+</script>
+</body>
+</html>
