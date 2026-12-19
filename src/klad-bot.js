@@ -187,7 +187,22 @@ function estimate(bk, all, down = true) {
   let d = near(d0, goals);
   for (const k of keys) if (d0[k] < FAR) d = Math.min(d, d0[k] + near(dig(cell, k, true, down, goals), goals));
   if (d >= FAR) d = 500;
-  return chests.length * 40 + d;
+  const next = keys.length ? keys : goals;
+  return chests.length * 40 + d + danger(bk, cell, next, near(d0, next));
+}
+// Человечек ближе к цели, чем герой, - он на дороге: надо, чтобы оказался за спиной. Утонувший появляется
+// у выхода, так что и топить его невыгодно - это тоже «ближе к цели». Штраф - на сколько клеток он ближе.
+const DANGER = 30;
+function danger(bk, cell, targets, mine) {
+  if (mine >= FAR || !targets.length) return 0;
+  let p = 0;
+  for (const a of [A.E1, A.E2]) {
+    const e = (w(bk, a) - A.MAP) >> 1;
+    if (e < 0 || e >= N) continue;            // спят: человечков на карте нет
+    const de = bfs(cell, e), his = targets.reduce((m, i) => Math.min(m, de[i]), FAR);
+    if (his < mine) p += Math.min(DANGER, mine - his);
+  }
+  return p;
 }
 // После ключа дальше дороги нет (ни к кладу, ни к выходу) - ключ взят не так.
 function stuck(bk, all, down) {
@@ -282,13 +297,19 @@ function heap() {
 }
 
 // Найти план до следующего уровня. bk не меняется. game - 'klad1' и т. п.
-function solve(bk, { game = 'klad1', speed = 4, maxNodes = 20000, trace = null } = {}) {
+function solve(bk, { game = 'klad1', speed = 4, maxNodes = 20000, trace = null, guide = null } = {}) {
   const all = game === 'klad2' || game === 'klad3', level = K.level(bk);
   const sim = Object.create(Object.getPrototypeOf(bk));
   Object.assign(sim, bk); sim.mem = bk.mem.slice(); sim.r = bk.r.slice(); sim.onSpeaker = null;
   // Гибель посреди хода: жизней стало меньше хоть на такт (подобрал жизнь и тут же утонул - тоже гибель).
   const run = Object.getPrototypeOf(bk).run;
-  sim.run = function (cycles) { run.call(this, cycles); const l = K.lives(this); if (l < this.livesWas) this.died = true; this.livesWas = l; };
+  // Человечек в клетке героя - тоже гибель: жизнь игра спишет позже, после картинки, а ходить герой уже не может.
+  sim.run = function (cycles) {
+    run.call(this, cycles);
+    const l = K.lives(this), h = w(this, A.HERO);
+    if (l < this.livesWas || w(this, A.E1) === h || w(this, A.E2) === h) this.died = true;
+    this.livesWas = l;
+  };
   // Уровень раскладывается не сразу: ждём, пока биты клеток перестанут меняться и герой встанет.
   const bits = () => { let n = 0; for (let i = 0; i < N; i++) if (sim.mem[A.MAP + 2 * i + 1]) n++; return n; };
   for (let same = 0, last = -1; same < 20 || falling(sim);) { sim.run(CHUNK); const b = bits(); same = b === last ? same + 1 : 0; last = b; }
@@ -296,6 +317,11 @@ function solve(bk, { game = 'klad1', speed = 4, maxNodes = 20000, trace = null }
   // Две модели оценки: осторожная (кирпич обходят только сбоку) и смелая (в прожжённый можно и провалиться).
   // Смелая видит хитрые ходы, но часто обещает путь, которого нет; поэтому сначала осторожная.
   let nodes = 0;
+  // По вехам известного маршрута (обычно - план со спящими человечками): короткая задача «пройти мимо человечков».
+  if (guide) {
+    const r = search(sim, { all, level, speed, lead, down: true, maxNodes, trace, guide });
+    return { ok: !!r.plan, plan: r.plan, nodes: r.nodes, guided: true };
+  }
   const keyed = K.find(sim, T.key).length > 0;
   for (const down of MODELS) {
     // С ключом - сначала по частям: до ключа (оценка - только дорога к нему), потом от ключа до выхода.
@@ -322,13 +348,29 @@ function solve(bk, { game = 'klad1', speed = 4, maxNodes = 20000, trace = null }
 function toKey(bk, down) {
   const cell = cells(bk), keys = K.find(bk, T.key).map(([r, c]) => r * 32 + c);
   const d = dig(cell, heroAt(bk), false, down, keys), best = keys.reduce((m, i) => Math.min(m, d[i]), FAR);
-  return best >= FAR ? 500 : best;
+  return best >= FAR ? 500 : best + danger(bk, cell, keys, best);
 }
-function search(sim, { all, level, speed, lead = 0, plan0 = null, down, maxNodes, trace, goal = 'level' }) {
-  const open = heap(), seen = new Set([stateKey(sim)]);
+// guide - вехи маршрута [{ cell, move }], по ходу: где герой стоит после хода. Состояние поиска помнит, сколько вех
+// пройдено (k); веха засчитывается, если герой в её клетке (а выстрел - если и выстрелил так же), не дальше LOOK вперёд.
+// Оценка - сколько вех осталось плюс сколько клеток до следующей.
+const LOOK = 12;
+function search(sim, { all, level, speed, lead = 0, plan0 = null, down, maxNodes, trace, goal = 'level', guide = null }) {
+  const advance = (k, cell, move) => {
+    for (let j = k; j < Math.min(guide.length, k + LOOK); j++) {
+      const g = guide[j], shot = g.move === 'lat' || g.move === 'rus';
+      if (g.cell === cell && (!shot || g.move === move)) return j + 1;
+    }
+    return k;
+  };
+  const gest = (s, k) => {
+    if (k >= guide.length) return estimate(s, all, down);
+    const a = heroAt(s), b = guide[k].cell;
+    return guide.length - k + Math.abs((a >> 5) - (b >> 5)) + Math.abs((a & 31) - (b & 31));
+  };
+  const open = heap(), seen = new Set([stateKey(sim) + (guide ? ':0' : '')]);
   const est = goal === 'key' ? s => toKey(s, down) : s => estimate(s, all, down);
   const plan = plan0 || (lead ? [{ key: null, hold: 0, wait: lead }] : []);
-  open.push({ snap: sim.save(), plan, g: 0, h: est(sim), f: 0, at: heroAt(sim), from: -1 });
+  open.push({ snap: sim.save(), plan, g: 0, h: guide ? gest(sim, 0) : est(sim), f: 0, at: heroAt(sim), from: -1, k: 0 });
   let nodes = 0;
   while (open.size && nodes < maxNodes) {
     const n = open.pop();
@@ -343,19 +385,19 @@ function search(sim, { all, level, speed, lead = 0, plan0 = null, down, maxNodes
       if (goal === 'level' && (K.level(sim) > level || sim.mem[A.MAP + 2 * heroAt(sim)] === T.exit)) return { plan, nodes };
       if (sim.died) continue;
       if (goal === 'key' && !K.find(sim, T.key).length) { if (stuck(sim, all, down)) continue; return { plan, nodes, snap: sim.save() }; }
-      const key = stateKey(sim);
+      const k = guide ? advance(n.k, heroAt(sim), name) : 0, key = stateKey(sim) + (guide ? ':' + k : '');
       if (seen.has(key)) continue;
       seen.add(key);
-      const h = est(sim);
+      const h = guide ? gest(sim, k) : est(sim);
       // Выстрел, который не приблизил к цели (кирпич не на пути), и ожидание - дорогие ходы:
       // иначе каждый прожжённый кирпич и каждая стадия его зарастания плодят новые состояния.
-      const cost = 1 + (name === 'wait' ? WAITCOST : (name === 'rus' || name === 'lat') && h >= n.h ? SHOTCOST : 0);
-      open.push({ snap: sim.save(), plan, g: n.g + cost, h, f: n.g + cost + W * h, at: heroAt(sim), from: n.at, move: name });
+      const cost = 1 + (name === 'wait' ? (guide ? 1 : WAITCOST) : (name === 'rus' || name === 'lat') && h >= n.h ? SHOTCOST : 0);
+      open.push({ snap: sim.save(), plan, g: n.g + cost, h, f: n.g + cost + W * h, at: heroAt(sim), from: n.at, move: name, k });
     }
   }
   return { plan: null, nodes };
 }
 
-const KladBot = { solve, replay, moves, land, dig, estimate };
+const KladBot = { solve, replay, act, moves, land, dig, estimate };
 if (node) module.exports = KladBot; else root.KladBot = KladBot;
 })(this);

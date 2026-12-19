@@ -34,7 +34,8 @@ function solve(game, from, to, enemies) {
     const ok = res.ok && passes(r, game, n, sleep, res.plan);
     const rec = { game, level: n, speed, enemies, ok, nodes: res.nodes, ms: Date.now() - t,
       plan: res.ok ? encode(res.plan) : null, best: res.ok ? null : best && { h: best.h, plan: encode(best.plan) } };
-    fs.writeFileSync(f, JSON.stringify(rec) + '\n');
+    // пока искали, план мог найтись другим путём (например, починкой) - не затирать
+    if (ok || !(fs.existsSync(f) && JSON.parse(fs.readFileSync(f, 'utf8')).ok)) fs.writeFileSync(f, JSON.stringify(rec) + '\n');
     console.log(`${game} ${enemies} ${n}: ${ok ? 'пройден' : res.ok ? 'ПОВТОР НЕ ДОШЁЛ' : 'нет'}, ходов ${res.plan?.length ?? '-'}, узлов ${res.nodes}, ${(rec.ms / 1000).toFixed(0)} с`);
   }
 }
