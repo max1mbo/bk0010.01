@@ -12,6 +12,7 @@ const { A, T } = K;
 // Биты в старшем байте клетки, по коду героя: куда можно идти и есть ли опора.
 const RIGHT = 0o100000, LEFT = 0o40000, UP = 0o20000, DOWN = 0o10000, FLOOR = 0o4000, THROUGH = 0o2000;
 const FALLING = 8, N = 704, FAR = 1e9;
+const TRAP = 9;                            // люк «Клада-3»: держит, после прохода вниз - дыра 15
 const CHUNK = 30000;                      // такт главного цикла страницы
 const GO = [['right', RIGHT], ['left', LEFT], ['up', UP], ['down', DOWN]];
 const W = 3;                              // вес оценки в A*: жаднее, чем точный кратчайший план, зато укладывается в узлы
@@ -144,7 +145,8 @@ function reach(cell, from, doors, burnt, at, ready, down, pred = null) {
   const soft = (j, d) => burnt[j] ? Math.max(burnt[j] + Math.max(0, at[j] - d), ready[j] - d)
     : type(j) > T.deep || doors && type(j) === T.door ? 1 : 0;
   // down = false: в прожжённый кирпич только сбоку, сверху он по-прежнему пол (осторожная модель)
-  const solid = j => j >= N || type(j) === T.wall || type(j) === T.ladder || type(j) === T.bridge || type(j) === T.brick && !(down && burnt[j]);
+  // люк (9) держит, как пол: на нём стоят, а прошедший сквозь него вниз люк становится дырой (15)
+  const solid = j => j >= N || type(j) === T.wall || type(j) === T.ladder || type(j) === T.bridge || type(j) === TRAP || type(j) === T.brick && !(down && burnt[j]);
   const under = j => down && j < N && burnt[j];
   let cur = -1;                         // откуда пришли (для пути к цели)
   const fly = new Int32Array(N).fill(FAR);   // ключ, выход и клад, подобранные на лету при падении
@@ -189,6 +191,21 @@ function reach(cell, from, doors, burnt, at, ready, down, pred = null) {
   }
   for (let j = 0; j < N; j++) if (fly[j] < dist[j]) dist[j] = fly[j];
   return dist;
+}
+
+// Прожжённый кирпич зарастёт: для взгляда вперёд (тупик ли, какие цели достижимы) клетки, где на старте
+// был кирпич, а сейчас дыра или стадия зарастания, считаются снова кирпичом; клетка над ним - с полом.
+// Без этого герой, спрыгнувший за кладом в свою дыру, в модели заперт навсегда, хотя по заросшему
+// кирпичу выходит (так в «Кладе-3» 2: клад (12,7) и выход через (11,7)).
+function regrow(cell, start, hero) {
+  const out = cell.slice();
+  for (let i = 0; i < N; i++) {
+    const t = out[i] & 255;
+    if (i === hero || (start[i] & 255) !== T.brick || !(t === T.empty || t > T.deep)) continue;
+    out[i] = out[i] & ~255 | T.brick;
+    if (i >= 32 && i - 32 !== hero) out[i - 32] = (out[i - 32] | FLOOR) & ~THROUGH;
+  }
+  return out;
 }
 
 // Оценка: сколько ещё ходов. Если есть ключ - путь до выхода либо прямо, либо через ключ, где двери
@@ -415,6 +432,6 @@ function search(sim, { all, level, speed, lead = 0, plan0 = null, down, maxNodes
   return { plan: null, nodes };
 }
 
-const KladBot = { solve, replay, act, moves, land, dig, estimate, cells, heroAt, bfs };
+const KladBot = { solve, replay, act, moves, land, dig, estimate, cells, heroAt, bfs, regrow };
 if (node) module.exports = KladBot; else root.KladBot = KladBot;
 })(this);
