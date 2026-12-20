@@ -159,7 +159,7 @@ function reach(cell, from, doors, burnt, at, ready, down, pred = null) {
       if (deadly(type(j))) return;
       // падающий пролетает мосты, в том числе под прожжённым кирпичом
       const sj = type(j) === T.brick && !down ? 0 : soft(j, d + c);
-      if (sj) { c += sj; if (solid(j + 32) && type(j + 32) !== T.bridge) return land(j, d + c); if (under(j + 32)) land(j, d + c); continue; }
+      if (sj) { c += sj; if ((solid(j + 32) || cell[j] & FLOOR) && type(j + 32) !== T.bridge) return land(j, d + c); if (under(j + 32)) land(j, d + c); continue; }
       if (type(j) === T.key || type(j) === T.exit || type(j) === T.chest) got.push([j, d + c]);
       if (cell[j] & THROUGH) continue;
       land(j, d + c);
@@ -173,7 +173,8 @@ function reach(cell, from, doors, burnt, at, ready, down, pred = null) {
     const side = j => { const sj = soft(j, d), t = type(j); if (sj) edge(j, d + sj); else if (t !== T.wall && t !== T.brick && t !== T.door) edge(j, d + 1); };
     if (burnt[i] || soft(i, d)) {         // прожжённая клетка или открытая дверь
       const over = under(i + 32);                   // под ней кирпич, который можно и не жечь
-      if (!solid(i + 32) && !over) { fall(i, d); continue; }
+      // опора - твёрдое снизу или бит пола самой клетки (игра ставит его и над открытой дверью)
+      if (!solid(i + 32) && !(cell[i] & FLOOR) && !over) { fall(i, d); continue; }
       if ((i & 31) < 31) side(i + 1);
       if ((i & 31) > 0) side(i - 1);
       if (over) fall(i, d);
