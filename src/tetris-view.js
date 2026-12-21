@@ -36,7 +36,7 @@ function BKView(canvas, rom) {
   const GX = 88, GY = 38, CW = 8, CH = 10;
   function draw(game, t, o) {
     px.fill(C[BK_]);
-    text('ТЕТРИС', 104, 6, RED);
+    text(L('ТЕТРИС', 'TETRIS'), 104, 6, RED);
     rect(GX - 2, GY, 2, 200, RED); rect(GX + 80, GY, 2, 200, RED); rect(GX - 2, GY + 200, 84, 2, RED);
     const clearing = game.clearing ? game.clearing.rows : [], blink = Math.floor(t / 70) % 2;
     for (let y = 0; y < T.VIS; y++) for (let x = 0; x < T.W; x++) {
@@ -49,11 +49,11 @@ function BKView(canvas, rom) {
       if (o.ghost) { const d = game.ghost(); if (d) for (const [cx, cy] of cs) if (p.y + cy + d >= 2) block(GX + (p.x + cx) * CW, GY + (p.y + cy + d - 2) * CH, p.t, true); }
       for (const [cx, cy] of cs) if (p.y + cy >= 2) block(GX + (p.x + cx) * CW, GY + (p.y + cy - 2) * CH, p.t);
     }
-    text('ОЧКИ', 8, 50, GREEN); text(String(game.score), 8, 62, RED);
-    text('ЛИНИИ', 8, 90, GREEN); text(String(game.lines), 8, 102, RED);
-    text('УРОВЕНЬ', 8, 130, GREEN); text(String(game.level), 8, 142, RED);
-    if (o.best) { text('РЕКОРД', 8, 178, BLUE); text(String(o.best), 8, 190, BLUE); }
-    text('ДАЛЬШЕ', 184, 50, GREEN);
+    text(L('ОЧКИ', 'SCORE'), 8, 50, GREEN); text(String(game.score), 8, 62, RED);
+    text(L('ЛИНИИ', 'LINES'), 8, 90, GREEN); text(String(game.lines), 8, 102, RED);
+    text(L('УРОВЕНЬ', 'LEVEL'), 8, 130, GREEN); text(String(game.level), 8, 142, RED);
+    if (o.best) { text(L('РЕКОРД', 'BEST'), 8, 178, BLUE); text(String(o.best), 8, 190, BLUE); }
+    text(L('ДАЛЬШЕ', 'NEXT'), 184, 50, GREEN);
     game.next(o.preview).forEach((q, i) => { for (const [cx, cy] of T.cells(q, 0)) block(184 + cx * CW, 66 + i * 34 + cy * CH, q); });
     if (o.banner) text(o.banner, 128 - o.banner.length * 4, 120, RED);
     g.putImageData(img, 0, 0);
@@ -136,13 +136,13 @@ function HDView(canvas) {
         clearFx = { rows: e.rows, t: 0 };
         e.rows.forEach((y, i) => e.cells[i].forEach((t, x) => { if (t) burst(GX + (x + 0.5) * S, GY + (y - 2 + 0.5) * S, 6, GEM[t], { v: 380, g: 900, s: 7, shard: true, life: 1.3 }); }));
         const n = e.rows.length, cy = GY + (e.rows.reduce((a, b) => a + b, 0) / n - 2 + 0.5) * S;
-        popText(['', 'Хорошо!', 'Здорово!', 'Супер!', 'ТЕТРИС!'][n], GX + 190, cy, n === 4 ? 'rainbow' : '#fff3a8', n === 4 ? 78 : 52, 1.4);
+        popText(L(['', 'Хорошо!', 'Здорово!', 'Супер!', 'ТЕТРИС!'], ['', 'Good!', 'Great!', 'Super!', 'TETRIS!'])[n], GX + 190, cy, n === 4 ? 'rainbow' : '#fff3a8', n === 4 ? 78 : 52, 1.4);
         flash = n === 4 ? 0.8 : 0.35; if (n === 4) shake = 14;
       }
-      if (e.type === 'level') banner = { txt: `Уровень ${e.level}!`, t: 0 };
+      if (e.type === 'level') banner = { txt: L(`Уровень ${e.level}!`, `Level ${e.level}!`), t: 0 };
       if (e.type === 'rescue') {
         for (const r of e.rows) r.cells.forEach((t, x) => { if (t) burst(GX + (x + 0.5) * S, GY + (r.y - 2 + 0.5) * S, 3, GEM[t], { v: 300, g: -150, s: 6, shard: true, life: 1.6 }); });
-        banner = { txt: 'Ух! Стакан чистый', t: 0 };
+        banner = { txt: L('Ух! Стакан чистый', 'Wow! The well is clear'), t: 0 };
       }
     }
   }
@@ -191,11 +191,11 @@ function HDView(canvas) {
     }
     g.restore();
     // панели
-    heading('ОЧКИ', 210, 175); big(String(game.score), 210, 228, 50);
-    heading('ЛИНИИ', 210, 300); big(String(game.lines), 210, 350, 46, '#c8ffe8');
-    heading('УРОВЕНЬ', 210, 420); big(String(game.level), 210, 470, 46, '#c8ffe8');
-    if (o.best) { heading('РЕКОРД', 210, 535); big(String(o.best), 210, 572, 32, '#ffd0a0'); }
-    heading('ДАЛЬШЕ', 990, 175);
+    heading(L('ОЧКИ', 'SCORE'), 210, 175); big(String(game.score), 210, 228, 50);
+    heading(L('ЛИНИИ', 'LINES'), 210, 300); big(String(game.lines), 210, 350, 46, '#c8ffe8');
+    heading(L('УРОВЕНЬ', 'LEVEL'), 210, 420); big(String(game.level), 210, 470, 46, '#c8ffe8');
+    if (o.best) { heading(L('РЕКОРД', 'BEST'), 210, 535); big(String(o.best), 210, 572, 32, '#ffd0a0'); }
+    heading(L('ДАЛЬШЕ', 'NEXT'), 990, 175);
     game.next(o.preview).forEach((q, i) => {
       const sz = i ? 30 : 40, n = q === 'I' ? 4 : q === 'O' ? 4 : 3, ox = 990 - n * sz / 2, oy = 210 + (i ? 120 + (i - 1) * 110 : 0) - (q === 'I' ? sz / 2 : 0);
       if (!i) glow(990, oy + sz, 90, '160,255,220', 0.18);

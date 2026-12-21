@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>Лабиринт</title>
+<title data-en="Maze">Лабиринт</title>
 <style>
 :root { --g: #00e000; --y: #ffd830; --ink: #e8f0e0; --ar: 4 / 3; }
 * { box-sizing: border-box; }
@@ -43,23 +43,24 @@ button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-c
     <canvas id="hd"></canvas>
     <canvas id="term" hidden></canvas>
     <div id="menu" class="panel">
-      <h1>ЛАБИРИНТ</h1>
-      <button class="big" id="play">Играть</button>
-      <div class="row">Режим: <span class="row" data-opt="kid"><button data-v="true">для малышей</button><button data-v="false">посложнее</button></span></div>
-      <p style="margin:0;max-width:640px;color:#a8c8b8">Собери все монетки в саду. Человечки ходят следом - не попадайся! Сундучок их усыпляет: спящего можно прогнать домой.</p>
-      <div class="row"><button id="classic">Как на ДВК</button><a class="btn" id="home" href="../" hidden>Все игры</a></div>
+      <h1 data-en="MAZE">ЛАБИРИНТ</h1>
+      <button class="big" id="play" data-en="Play">Играть</button>
+      <div class="row"><span data-en="Mode:">Режим:</span> <span class="row" data-opt="kid"><button data-v="true" data-en="for little ones">для малышей</button><button data-v="false" data-en="harder">посложнее</button></span></div>
+      <p style="margin:0;max-width:640px;color:#a8c8b8" data-en="Collect all the coins in the garden. The little men follow you - do not get caught! A little chest puts them to sleep: a sleeping one can be chased home.">Собери все монетки в саду. Человечки ходят следом - не попадайся! Сундучок их усыпляет: спящего можно прогнать домой.</p>
+      <div class="row"><button id="classic" data-en="As on the DVK">Как на ДВК</button><a class="btn" id="home" href="../" hidden data-en="All games">Все игры</a></div>
     </div>
-    <div id="pause" class="panel" hidden><h1>ПАУЗА</h1><button class="big" id="resume">Дальше</button></div>
-    <div id="over" class="panel" hidden><h1>КОНЕЦ</h1><p id="overText"></p><button class="big" id="again">Ещё раз</button></div>
+    <div id="pause" class="panel" hidden><h1 data-en="PAUSE">ПАУЗА</h1><button class="big" id="resume" data-en="Resume">Дальше</button></div>
+    <div id="over" class="panel" hidden><h1 data-en="GAME OVER">КОНЕЦ</h1><p id="overText"></p><button class="big" id="again" data-en="Play again">Ещё раз</button></div>
   </div>
   <div id="bar">
     <span id="where"></span>
     <button id="hdBtn" title="G">HD</button>
-    <button id="restart" title="R">Сначала</button>
-    <button id="sound" title="M">Звук</button>
-    <button id="toMenu" title="Esc">Меню</button>
+    <button id="restart" title="R" data-en="Restart">Сначала</button>
+    <button data-en="Sound" id="sound" title="M">Звук</button>
+    <button id="toMenu" title="Esc" data-en="Menu">Меню</button>
   </div>
 </div>
+<script>/*I18N*/</script>
 <script>/*TOUCH*/</script>
 <script>/*BK*/</script>
 <script>/*AUDIO*/</script>
@@ -76,8 +77,8 @@ try { save = { ...DEF, ...JSON.parse(localStorage.getItem('maze') || '{}') }; } 
 const store = () => { try { localStorage.setItem('maze', JSON.stringify(save)); } catch {} };
 if (location.protocol.startsWith('http')) $('home').hidden = false;
 Touch.setup({ layouts: {
-  play: { pad: 4, keys: [{ label: 'пауза', code: 'KeyP' }] },
-  classic: { pad: 4, keys: [{ label: 'Д', code: 'KeyD' }, { label: 'Н', code: 'KeyN' }, { label: 'Ввод', code: 'Enter' }] } } });
+  play: { pad: 4, keys: [{ label: 'пауза', en: 'pause', code: 'KeyP' }] },
+  classic: { pad: 4, keys: [{ label: 'Д', code: 'KeyD' }, { label: 'Н', code: 'KeyN' }, { label: 'Ввод', en: 'Enter', code: 'Enter' }] } } });
 
 const audio = BKAudio(() => save.sound);
 const bkView = MazeView.BKView($('bk'), ROMS.monitor), hdC = $('hd'), hdView = MazeView.HDView(hdC), term = MazeView.TermView($('term'), ROMS.monitor);
@@ -105,14 +106,16 @@ function classic() {
   mode = 'classic'; paused = false; dvk = new DVK(ROMS.sp13); bells = 0; term.reset(); show(null); describe();
 }
 function menu() { mode = 'menu'; dvk = null; game = new Maze.Maze({ level: 0, kid: true, seed: 7 }); show('menu'); describe(); setTimeout(() => $('play').focus(), 50); }
+I18n.onchange(() => describe());   // язык сменился - строка внизу заново
 function describe() {
   Touch.use(mode === 'menu' ? null : mode);
   const cl = mode === 'classic';
   $('term').hidden = !cl; $('hdBtn').hidden = cl; $('restart').hidden = mode !== 'play'; $('toMenu').hidden = mode === 'menu';
   $('hdBtn').setAttribute('aria-pressed', save.hd); $('sound').setAttribute('aria-pressed', save.sound);
   hdC.classList.toggle('off', !save.hd || cl);
-  $('where').innerHTML = cl ? 'SP13 на ДВК: <kbd>Д</kbd> - начать, ходить <kbd>8 4 5 6</kbd> или стрелками, <kbd>K</kbd> - заново, имя на доску почёта - латиницей, <kbd>Enter</kbd>'
-    : '<kbd>← → ↑ ↓</kbd> или <kbd>8 4 5 6</kbd> ходить, <kbd>P</kbd> пауза, <kbd>G</kbd> HD';
+  $('where').innerHTML = cl ? L('SP13 на ДВК: <kbd>Д</kbd> - начать, ходить <kbd>8 4 5 6</kbd> или стрелками, <kbd>K</kbd> - заново, имя на доску почёта - латиницей, <kbd>Enter</kbd>',
+      'SP13 on the DVK: <kbd>D</kbd> - start, move with <kbd>8 4 5 6</kbd> or the arrows, <kbd>K</kbd> - restart, name for the high score table in Latin letters, <kbd>Enter</kbd>')
+    : L('<kbd>← → ↑ ↓</kbd> или <kbd>8 4 5 6</kbd> ходить, <kbd>P</kbd> пауза, <kbd>G</kbd> HD', '<kbd>← → ↑ ↓</kbd> or <kbd>8 4 5 6</kbd> move, <kbd>P</kbd> pause, <kbd>G</kbd> HD');
   document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(save[g.dataset.opt]) === b.dataset.v)));
 }
 function setPause(on) { if (mode !== 'play' || game.over) return; paused = on; show(on ? 'pause' : null); if (on) setTimeout(() => $('resume').focus(), 50); }
@@ -183,13 +186,13 @@ function tick(t) {
       const evs = game.drain();
       for (const e of evs) {
         (sfx[e.type] || (() => {}))(e);
-        if (e.type === 'clear') { banner = game.level < 2 ? 'Молодец!' : 'Все монетки собраны!'; clearAt = t; }
-        if (e.type === 'over') { save.best = Math.max(save.best, game.score); store(); $('overText').textContent = `Очки: ${game.score}. Рекорд: ${save.best}.`; setTimeout(() => { show('over'); $('again').focus(); }, 1200); }
+        if (e.type === 'clear') { banner = game.level < 2 ? L('Молодец!', 'Well done!') : L('Все монетки собраны!', 'All coins collected!'); clearAt = t; }
+        if (e.type === 'over') { save.best = Math.max(save.best, game.score); store(); $('overText').textContent = L(`Очки: ${game.score}. Рекорд: ${save.best}.`, `Score: ${game.score}. Best: ${save.best}.`); setTimeout(() => { show('over'); $('again').focus(); }, 1200); }
       }
       hdView.events(evs);
       if (clearAt && t - clearAt > 3000) { save.best = Math.max(save.best, game.score); store(); start(game.level + 1, { lives: game.lives, score: game.score }); }
     } else if (mode === 'menu') demo(dt);
-    const o = { title: mode === 'menu' ? 'ЛАБИРИНТ' : `Уровень ${game.level + 1}`, banner: paused ? '' : banner };
+    const o = { title: mode === 'menu' ? L('ЛАБИРИНТ', 'MAZE') : L(`Уровень ${game.level + 1}`, `Level ${game.level + 1}`), banner: paused ? '' : banner };
     bkView.draw(game, t, o);
     if (save.hd || t < hdUntil) {
       const w = Math.min(2400, Math.round(hdC.clientWidth * devicePixelRatio)), h = Math.round(w * 3 / 4);

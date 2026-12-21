@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>Тетрис</title>
+<title data-en="Tetris">Тетрис</title>
 <style>
 :root { --g: #00e000; --y: #ffd830; --ink: #e8f0e0; }
 * { box-sizing: border-box; }
@@ -41,23 +41,24 @@ button.big { font-size: 30px; padding: 16px 44px; background: var(--g); border-c
     <canvas id="bk"></canvas>
     <canvas id="hd"></canvas>
     <div id="menu" class="panel">
-      <h1>ТЕТРИС</h1>
-      <button class="big" id="play">Играть</button>
-      <div class="row opt">Скорость: <span class="row" data-opt="slow"><button data-v="true">медленно</button><button data-v="false">обычно</button></span></div>
-      <div class="row opt">Тень фигуры: <span class="row" data-opt="ghost"><button data-v="true">есть</button><button data-v="false">нет</button></span></div>
-      <div class="row"><button id="classic">Как в 1987</button><a class="btn" id="home" href="../" hidden>Все игры</a></div>
+      <h1 data-en="TETRIS">ТЕТРИС</h1>
+      <button class="big" id="play" data-en="Play">Играть</button>
+      <div class="row opt"><span data-en="Speed:">Скорость:</span> <span class="row" data-opt="slow"><button data-v="true" data-en="slow">медленно</button><button data-v="false" data-en="normal">обычно</button></span></div>
+      <div class="row opt"><span data-en="Ghost piece:">Тень фигуры:</span> <span class="row" data-opt="ghost"><button data-v="true" data-en="on">есть</button><button data-v="false" data-en="off">нет</button></span></div>
+      <div class="row"><button id="classic" data-en="As in 1987">Как в 1987</button><a class="btn" id="home" href="../" hidden data-en="All games">Все игры</a></div>
     </div>
-    <div id="pause" class="panel" hidden><h1>ПАУЗА</h1><button class="big" id="resume">Дальше</button></div>
-    <div id="over" class="panel" hidden><h1>КОНЕЦ</h1><p id="overText"></p><button class="big" id="again">Ещё раз</button></div>
+    <div id="pause" class="panel" hidden><h1 data-en="PAUSE">ПАУЗА</h1><button class="big" id="resume" data-en="Resume">Дальше</button></div>
+    <div id="over" class="panel" hidden><h1 data-en="GAME OVER">КОНЕЦ</h1><p id="overText"></p><button class="big" id="again" data-en="Play again">Ещё раз</button></div>
   </div>
   <div id="bar">
     <span id="where"></span>
     <button id="hdBtn" title="G">HD</button>
-    <button id="music" title="M">Музыка</button>
-    <button id="sound" title="S">Звук</button>
-    <button id="toMenu" title="Esc">Меню</button>
+    <button id="music" title="M" data-en="Music">Музыка</button>
+    <button data-en="Sound" id="sound" title="S">Звук</button>
+    <button id="toMenu" title="Esc" data-en="Menu">Меню</button>
   </div>
 </div>
+<script>/*I18N*/</script>
 <script>/*TOUCH*/</script>
 <script>/*BK*/</script>
 <script>/*AUDIO*/</script>
@@ -73,8 +74,8 @@ try { save = { ...DEF, ...JSON.parse(localStorage.getItem('tetris') || '{}') }; 
 const store = () => { try { localStorage.setItem('tetris', JSON.stringify(save)); } catch {} };
 if (location.protocol.startsWith('http')) $('home').hidden = false;
 Touch.setup({ layouts: {
-  kid: { pad: 4, keys: [{ label: 'пауза', code: 'KeyP' }], buttons: [[{ label: '⟲', code: 'KeyZ' }, { label: '⟳', code: 'ArrowUp', cls: 'big' }, { label: 'вниз!', code: 'Space', cls: 'big' }]] },
-  classic: { pad: 4, keys: [{ label: 'Ввод', code: 'Enter' }, { label: 'N', code: 'KeyN' }, { label: '5', code: 'Digit5' }, { label: 'A', code: 'KeyA' }, { label: '⌫', code: 'Backspace' }],
+  kid: { pad: 4, keys: [{ label: 'пауза', en: 'pause', code: 'KeyP' }], buttons: [[{ label: '⟲', code: 'KeyZ' }, { label: '⟳', code: 'ArrowUp', cls: 'big' }, { label: 'вниз!', en: 'drop!', code: 'Space', cls: 'big' }]] },
+  classic: { pad: 4, keys: [{ label: 'Ввод', en: 'Enter', code: 'Enter' }, { label: 'N', code: 'KeyN' }, { label: '5', code: 'Digit5' }, { label: 'A', code: 'KeyA' }, { label: '⌫', code: 'Backspace' }],
     buttons: [[{ label: '⟳', code: 'Space', cls: 'big' }]] } } });
 
 const audio = BKAudio(() => save.sound);
@@ -113,13 +114,15 @@ function classic() {
   mode = 'classic'; paused = false; emu = BK.boot(ROMS.monitor, ROMS.tetris); emu.onSpeaker = audio.toggle; audio.reset(emu); show(null); describe();
 }
 function menu() { mode = 'menu'; emu = null; if (!game) game = new Tetris({ kid: true, seed: 1 }); show('menu'); describe(); setTimeout(() => $('play').focus(), 50); }
+I18n.onchange(() => describe());   // язык сменился - строка внизу заново
 function describe() {
   Touch.use(mode === 'menu' ? null : mode);
   $('hdBtn').hidden = mode === 'classic'; $('music').hidden = mode === 'classic'; $('toMenu').hidden = mode === 'menu';
   $('hdBtn').setAttribute('aria-pressed', save.hd); $('music').setAttribute('aria-pressed', save.music); $('sound').setAttribute('aria-pressed', save.sound);
   hdC.classList.toggle('off', !save.hd || mode === 'classic');
-  $('where').innerHTML = mode === 'classic' ? 'Рига, 1987: <kbd>Enter</kbd>, <kbd>N</kbd>, уровень <kbd>0-9</kbd>, имя; <kbd>← →</kbd> двигать, <kbd>пробел</kbd> вертеть, <kbd>↓</kbd> бросить, <kbd>↑</kbd> уровень выше'
-    : '<kbd>← →</kbd> двигать, <kbd>↑</kbd> вертеть, <kbd>↓</kbd> быстрее, <kbd>пробел</kbd> бросить, <kbd>P</kbd> пауза';
+  $('where').innerHTML = mode === 'classic' ? L('Рига, 1987: <kbd>Enter</kbd>, <kbd>N</kbd>, уровень <kbd>0-9</kbd>, имя; <kbd>← →</kbd> двигать, <kbd>пробел</kbd> вертеть, <kbd>↓</kbd> бросить, <kbd>↑</kbd> уровень выше',
+      'Riga, 1987: <kbd>Enter</kbd>, <kbd>N</kbd>, level <kbd>0-9</kbd>, name; <kbd>← →</kbd> move, <kbd>space</kbd> rotate, <kbd>↓</kbd> drop, <kbd>↑</kbd> level up')
+    : L('<kbd>← →</kbd> двигать, <kbd>↑</kbd> вертеть, <kbd>↓</kbd> быстрее, <kbd>пробел</kbd> бросить, <kbd>P</kbd> пауза', '<kbd>← →</kbd> move, <kbd>↑</kbd> rotate, <kbd>↓</kbd> faster, <kbd>space</kbd> drop, <kbd>P</kbd> pause');
   document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(save[g.dataset.opt]) === b.dataset.v)));
 }
 function setPause(on) { if (mode !== 'kid' || game.over) return; paused = on; show(on ? 'pause' : null); if (on) setTimeout(() => $('resume').focus(), 50); }
@@ -191,7 +194,7 @@ function tick(t) {
     }
     if (mode === 'kid' && game.over && $('over').hidden) {
       if (game.score > save.best) { save.best = game.score; store(); }
-      $('overText').textContent = `Очки: ${game.score}. Рекорд: ${save.best}.`; show('over'); setTimeout(() => $('again').focus(), 300);
+      $('overText').textContent = L(`Очки: ${game.score}. Рекорд: ${save.best}.`, `Score: ${game.score}. Best: ${save.best}.`); show('over'); setTimeout(() => $('again').focus(), 300);
     }
     const o = { ghost: save.ghost && mode === 'kid', preview: 3, best: save.best, banner: paused ? '' : '' };
     hdView.events(evs);

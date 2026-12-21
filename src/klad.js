@@ -21,7 +21,7 @@ const CH = { ' ': 0, E: 1, $: 4, L: 5, K: 6, '-': 7, H: 8, D: 10, '#': 11, '%': 
 
 // P - герой, M и N - человечки. По 22 строки, 32 столбца.
 const LESSONS = [
-  { hint: 'Ходи стрелками. Собери клады и лезь по лестнице наверх!', map: [
+  { hint: 'Ходи стрелками. Собери клады и лезь по лестнице наверх!', en: 'Move with the arrows. Collect the treasure and climb the ladder to the top!', map: [
     '############################E###',
     '#                           H  #',
     '#                           H  #',
@@ -44,7 +44,7 @@ const LESSONS = [
     '#                           H  #',
     '#   P      $    $    $      H  #',
     '################################'] },
-  { hint: 'Осторожно, вода! Иди по мостикам.', map: [
+  { hint: 'Осторожно, вода! Иди по мостикам.', en: 'Careful, water! Walk on the bridges.', map: [
     '####E###########################',
     '#   H                          #',
     '#   H                          #',
@@ -67,7 +67,7 @@ const LESSONS = [
     '#  H                           #',
     '#  H    P    $                 #',
     '#################~~~~~##########'] },
-  { hint: 'Кирпичи можно сломать: стреляй ПРОБЕЛОМ!', map: [
+  { hint: 'Кирпичи можно сломать: стреляй ПРОБЕЛОМ!', en: 'Bricks can be broken: shoot with SPACE!', map: [
     '###########################E####',
     '#                          H   #',
     '#                          H   #',
@@ -90,7 +90,7 @@ const LESSONS = [
     '#        %     H         %     #',
     '#  $     %     H    P    %   $ #',
     '################################'] },
-  { hint: 'Найди ключ - он откроет синюю дверь!', map: [
+  { hint: 'Найди ключ - он откроет синюю дверь!', en: 'Find the key - it opens the blue door!', map: [
     '############################E###',
     '#                           H  #',
     '#                           H  #',
@@ -116,11 +116,11 @@ const LESSONS = [
 ];
 
 const GAMES = {
-  school: { rom: 'klad1', title: 'Учёба', levels: LESSONS.length, next: 'klad1' },
-  klad1: { rom: 'klad1', title: 'Клад', levels: 20, next: 'klad1b' },
-  klad1b: { rom: 'klad1b', title: 'Клад: новые лабиринты', levels: 20, next: 'klad2' },
-  klad2: { rom: 'klad2', title: 'Клад-2', levels: 20, next: 'klad3' },
-  klad3: { rom: 'klad3', title: 'Клад-3', levels: 20, next: null },
+  school: { rom: 'klad1', title: 'Учёба', en: 'Tutorial', levels: LESSONS.length, next: 'klad1' },
+  klad1: { rom: 'klad1', title: 'Клад', en: 'Klad', levels: 20, next: 'klad1b' },
+  klad1b: { rom: 'klad1b', title: 'Клад: новые лабиринты', en: 'Klad: new mazes', levels: 20, next: 'klad2' },
+  klad2: { rom: 'klad2', title: 'Клад-2', en: 'Klad 2', levels: 20, next: 'klad3' },
+  klad3: { rom: 'klad3', title: 'Клад-3', en: 'Klad 3', levels: 20, next: null },
 };
 
 const w = (bk, a) => bk.mem[a] | bk.mem[a + 1] << 8;

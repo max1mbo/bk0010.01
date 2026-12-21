@@ -184,8 +184,8 @@ function create(canvas) {
     }
   }
   function portal(g, x, y, label, color) {
-    g.fillStyle = grad(g, 0, y, 0, y + CH, '#ff9468', '#8a2c22'); g.beginPath(); g.roundRect(x + 2, y + 0.5, 28, 23.5, label === 'В' ? 3 : [12, 12, 0, 0]); g.fill();
-    g.fillStyle = '#120818'; g.beginPath(); g.roundRect(x + 5, y + 3, 22, 21, label === 'В' ? 2 : [9, 9, 0, 0]); g.fill();
+    g.fillStyle = grad(g, 0, y, 0, y + CH, '#ff9468', '#8a2c22'); g.beginPath(); g.roundRect(x + 2, y + 0.5, 28, 23.5, color === '#8cc4ff' ? 3 : [12, 12, 0, 0]); g.fill();
+    g.fillStyle = '#120818'; g.beginPath(); g.roundRect(x + 5, y + 3, 22, 21, color === '#8cc4ff' ? 2 : [9, 9, 0, 0]); g.fill();
     glow(g, x + 16, y + 14, 17, color === '#8cc4ff' ? '80,150,255' : '255,90,60', 0.5);
     g.fillStyle = color; g.font = '800 15px "Avenir Next","Trebuchet MS",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, x + 16, y + 14.5);
   }
@@ -216,7 +216,7 @@ function create(canvas) {
     if (t === HARD) { let b = true; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (!solid(at(map, r + i, c + j))) b = false; stone(g, x, y, n, b); }
     else if (t === BRICK) brick(g, x, y, n); else if (t >= 17 && t <= 23) damaged(g, x, y, n, t);
     else if (t === 8 || (t === 1 && !clay)) ladder(g, x, y, r, c, map);
-    else if (t === 1) portal(g, x, y, 'В', '#8cc4ff');
+    else if (t === 1) portal(g, x, y, globalThis.I18n?.lang === 'en' ? 'E' : 'В', '#8cc4ff');   // выход
     else if (t === 2 && clay) portal(g, x, y, '1', '#ffb090'); else if (t === 3 && clay) portal(g, x, y, '2', '#ffb090');
     else if (t === 7) bridge(g, x, y, r, c, map); else if (chest(t)) treasure(g, x, y);
     else if (t === 9 || t === 10) door(g, x, y, false); else if (t === 15) door(g, x, y, true);
@@ -456,7 +456,7 @@ function create(canvas) {
       }
     } else { // подписи заставки
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffd9b0'; g.font = '700 27px "Avenir Next","Trebuchet MS",system-ui,sans-serif';
-      const ty = info.titleText || [['Николаев 1987', 13], ['Баранов Д. Г.', 15.5]]; if (!clay) for (const [str, row] of ty) g.fillText(str, VW / 2, Y0 + row * CH);
+      const ty = info.titleText || (globalThis.I18n?.lang === 'en' ? [['Nikolaev 1987', 13], ['Baranov D. G.', 15.5]] : [['Николаев 1987', 13], ['Баранов Д. Г.', 15.5]]); if (!clay) for (const [str, row] of ty) g.fillText(str, VW / 2, Y0 + row * CH);
     }
     water(g, t); drawParts(g, dt);
     if (what === 'play') hud(g, bk, t, info);

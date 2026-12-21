@@ -58,7 +58,7 @@ function makePad(ways) {
   return () => set(new Set());
 }
 function makeButton(b) {
-  const el = document.createElement('button'); el.type = 'button'; el.textContent = b.label; el.className = b.cls || '';
+  const el = document.createElement('button'); el.type = 'button'; el.textContent = root.I18n?.lang === 'en' && b.en || b.label; el.className = b.cls || '';
   let id = null;
   el.onpointerdown = e => { e.preventDefault(); id = e.pointerId; el.setPointerCapture(id); el.classList.add('on'); send('keydown', b.code); };
   el.onpointerup = el.onpointercancel = e => { if (e.pointerId === id) { id = null; el.classList.remove('on'); send('keyup', b.code); } };
@@ -66,7 +66,7 @@ function makeButton(b) {
   return el;
 }
 let release = () => {};
-// layouts: { имя: { pad: 4 | 8, buttons: [[{label, code, cls}]], keys: [{label, code}] } }
+// layouts: { имя: { pad: 4 | 8, buttons: [[{label, en, code, cls}]], keys: [{label, en, code}] } }; en - надпись по-английски
 function setup(opts) {
   layouts = opts.layouts; if (!on) return;
   document.documentElement.classList.add('touch'); document.documentElement.style.setProperty('--ar', opts.ar || 4 / 3);
@@ -96,5 +96,7 @@ function use(name) {
   if (L.keys) { const r = document.createElement('div'); r.className = 'row'; L.keys.forEach(k => r.append(makeButton({ ...k, cls: 'key' }))); side.append(r); }
   for (const rowDef of L.buttons || []) { const r = document.createElement('div'); r.className = 'row'; rowDef.forEach(b => r.append(makeButton(b))); side.append(r); }
 }
-root.Touch = { on, setup, use };
+// язык сменился - пересобрать кнопки с новыми надписями
+function refresh() { if (!on || current === undefined) return; const c = current; current = undefined; use(c); }
+root.Touch = { on, setup, use, refresh };
 })(this);

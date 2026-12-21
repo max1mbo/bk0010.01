@@ -225,7 +225,7 @@ function HDView(canvas) {
     g.fillStyle = 'rgba(10,20,10,.55)'; rr(20, 16, 280, 62, 16); g.fill(); coin(56, 47, t, 0); big(String(game.score), 180, 62, 38, '#fff3a8');
     big(o.title || '', VW / 2, 62, 36, '#ffffff');
     g.fillStyle = 'rgba(10,20,10,.55)'; rr(900, 16, 280, 62, 16); g.fill();
-    if (game.kid) big(`осталось ${game.left}`, 1040, 60, 28, '#ffffff');
+    if (game.kid) big(L(`осталось ${game.left}`, `left: ${game.left}`), 1040, 60, 28, '#ffffff');
     else for (let j = 0; j < game.lives; j++) { const x = 940 + j * 36, y = 44; g.fillStyle = '#ff4a5a'; g.beginPath(); g.moveTo(x, y + 12); g.bezierCurveTo(x - 22, y - 3, x - 11, y - 17, x, y - 6); g.bezierCurveTo(x + 11, y - 17, x + 22, y - 3, x, y + 12); g.fill(); }
     if (!game.kid) big(String(game.left), 1120, 60, 28, '#ffffff');
     if (o.banner) { g.fillStyle = 'rgba(10,20,10,.6)'; rr(VW / 2 - 400, 390, 800, 120, 30); g.fill(); big(o.banner, VW / 2, 472, 60, '#fff3a8'); }

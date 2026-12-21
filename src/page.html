@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>Клад</title>
+<title data-en="Klad">Клад</title>
 <style>
 :root { --g: #00e000; --r: #ff3020; --b: #4060ff; --y: #ffd830; --ink: #e8f0e0; }
 * { box-sizing: border-box; }
@@ -55,40 +55,41 @@ kbd { font: inherit; color: var(--y); }
     <canvas id="glow"></canvas>
     <div id="hintline" aria-live="polite"></div>
     <div id="menu" class="panel">
-      <button class="big" id="play">Играть</button>
+      <button class="big" id="play" data-en="Play">Играть</button>
       <div class="row">
-        <button id="openLevels">Уровни и настройки</button>
-        <button id="classic">Как в 1987</button>
-        <button id="watch">Смотреть</button>
-        <a id="home" href="../" hidden style="font:inherit;color:inherit;background:#101810;border:2px solid #3a5a3a;border-radius:6px;padding:7px 14px;text-decoration:none">Все игры</a>
+        <button id="openLevels" data-en="Levels and settings">Уровни и настройки</button>
+        <button id="classic" data-en="As in 1987">Как в 1987</button>
+        <button id="watch" data-en="Watch the bot">Смотреть</button>
+        <a id="home" href="../" hidden style="font:inherit;color:inherit;background:#101810;border:2px solid #3a5a3a;border-radius:6px;padding:7px 14px;text-decoration:none" data-en="All games">Все игры</a>
       </div>
     </div>
     <div id="levels" class="panel" hidden>
-      <h2>Выбери уровень</h2>
-      <div class="opt"><span>Человечки</span><div class="row" data-opt="enemies">
-        <button data-v='"sleep"'>спят</button><button data-v='"walk"'>ходят</button><button data-v='"smart"'>хитрые</button></div></div>
-      <div class="opt"><span>Скорость</span><div class="row" data-opt="speed">
-        <button data-v="4">медленно</button><button data-v="3">шагом</button><button data-v="2">быстро</button><button data-v="1">очень быстро</button></div></div>
+      <h2 data-en="Choose a level">Выбери уровень</h2>
+      <div class="opt"><span data-en="Enemies">Человечки</span><div class="row" data-opt="enemies">
+        <button data-v='"sleep"' data-en="asleep">спят</button><button data-v='"walk"' data-en="walk">ходят</button><button data-v='"smart"' data-en="smart">хитрые</button></div></div>
+      <div class="opt"><span data-en="Speed">Скорость</span><div class="row" data-opt="speed">
+        <button data-v="4" data-en="slow">медленно</button><button data-v="3" data-en="steady">шагом</button><button data-v="2" data-en="fast">быстро</button><button data-v="1" data-en="very fast">очень быстро</button></div></div>
       <div id="packs" style="display:contents"></div>
-      <button id="closeLevels">Назад</button>
+      <button id="closeLevels" data-en="Back">Назад</button>
     </div>
     <div id="watchMenu" class="panel" hidden>
-      <h2>Бот играет сам</h2>
-      <p style="margin:0;max-width:30em">Он нашёл эти прохождения перебором ходов на копиях машины и теперь повторяет их такт в такт. Скорость - самая быстрая.</p>
+      <h2 data-en="The bot plays by itself">Бот играет сам</h2>
+      <p style="margin:0;max-width:30em" data-en="It found these runs by searching over moves on copies of the machine, and now replays them cycle for cycle. Speed is the fastest.">Он нашёл эти прохождения перебором ходов на копиях машины и теперь повторяет их такт в такт. Скорость - самая быстрая.</p>
       <div id="sets" style="display:contents"></div>
-      <button id="closeWatch">Назад</button>
+      <button id="closeWatch" data-en="Back">Назад</button>
     </div>
     <div id="msg" class="panel" hidden><h2></h2><p></p><button class="big" id="msgBtn">Дальше</button></div>
   </div>
   <div id="bar">
     <span id="where"></span>
     <button id="hdBtn" title="G">HD</button>
-    <button id="hint" title="H">Подсказка</button>
-    <button id="again" title="R">Сначала</button>
-    <button id="sound" title="M">Звук</button>
-    <button id="toMenu" title="Esc">Меню</button>
+    <button id="hint" title="H" data-en="Hint">Подсказка</button>
+    <button id="again" title="R" data-en="Restart">Сначала</button>
+    <button id="sound" title="M" data-en="Sound">Звук</button>
+    <button id="toMenu" title="Esc" data-en="Menu">Меню</button>
   </div>
 </div>
+<script>/*I18N*/</script>
 <script>/*TOUCH*/</script>
 <script>/*BK*/</script>
 <script>/*AUDIO*/</script>
@@ -101,11 +102,12 @@ const ROMS64 = /*ROMS*/{};
 const ROMS = Object.fromEntries(Object.entries(ROMS64).map(([k, s]) => [k, Uint8Array.from(atob(s), c => c.charCodeAt(0))]));
 const PLANS = /*PLANS*/{};
 const $ = id => document.getElementById(id), { GAMES, LESSONS, T } = Klad;
+const gt = id => L(GAMES[id].title, GAMES[id].en);   // название набора на языке страницы
 if (location.protocol.startsWith('http')) $('home').hidden = false;
 Touch.setup({ ar: 1.484, layouts: {
-  kid: { pad: 8, buttons: [[{ label: '◀ огонь', code: 'KeyZ' }, { label: 'огонь ▶', code: 'KeyX' }], [{ label: 'Огонь', code: 'Space', cls: 'big' }]] },
-  classic: { pad: 8, keys: [{ label: 'Ввод', code: 'Enter' }, { label: '1', code: 'Digit1' }, { label: '2', code: 'Digit2' }, { label: '3', code: 'Digit3' }, { label: '4', code: 'Digit4' }, { label: 'СТОП', code: 'KeyN' }],
-    buttons: [[{ label: '◀ огонь', code: 'KeyZ', cls: 'big' }, { label: 'огонь ▶', code: 'KeyX', cls: 'big' }]] } } });
+  kid: { pad: 8, buttons: [[{ label: '◀ огонь', en: '◀ fire', code: 'KeyZ' }, { label: 'огонь ▶', en: 'fire ▶', code: 'KeyX' }], [{ label: 'Огонь', en: 'Fire', code: 'Space', cls: 'big' }]] },
+  classic: { pad: 8, keys: [{ label: 'Ввод', en: 'Enter', code: 'Enter' }, { label: '1', code: 'Digit1' }, { label: '2', code: 'Digit2' }, { label: '3', code: 'Digit3' }, { label: '4', code: 'Digit4' }, { label: 'СТОП', en: 'STOP', code: 'KeyN' }],
+    buttons: [[{ label: '◀ огонь', en: '◀ fire', code: 'KeyZ', cls: 'big' }, { label: 'огонь ▶', en: 'fire ▶', code: 'KeyX', cls: 'big' }]] } } });
 
 // ---- сохранение ----
 const DEF = { game: 'school', level: 1, done: {}, enemies: 'sleep', speed: 4, sound: true, hint: true, hd: true };
@@ -145,10 +147,10 @@ function describe() {
   $('toMenu').hidden = mode === 'title';
   $('hint').setAttribute('aria-pressed', save.hint); $('sound').setAttribute('aria-pressed', save.sound);
   $('hdBtn').setAttribute('aria-pressed', save.hd); $('hd').classList.toggle('off', !save.hd);
-  $('where').innerHTML = mode === 'watch' ? `Играет бот: ${watch.title()} · уровень <b>${watch.level}</b> · <kbd>Esc</kbd> - меню`
-    : kid ? `${GAMES[save.game].title} · уровень <b>${save.level}</b> из ${GAMES[save.game].levels}`
-    : mode === 'classic' ? 'Оригинал 1987 года: <kbd>Enter</kbd>, скорость <kbd>1-4</kbd>, стрелки, огонь <kbd>Z</kbd> <kbd>X</kbd>'
-    : 'Стрелки или <kbd>I J K L</kbd> - ходить, <kbd>пробел</kbd> - стрелять, <kbd>G</kbd> - старая и новая картинка';
+  $('where').innerHTML = mode === 'watch' ? L(`Играет бот: ${watch.title()} · уровень <b>${watch.level}</b> · <kbd>Esc</kbd> - меню`, `Bot playing: ${watch.title()} · level <b>${watch.level}</b> · <kbd>Esc</kbd> - menu`)
+    : kid ? L(`${gt(save.game)} · уровень <b>${save.level}</b> из ${GAMES[save.game].levels}`, `${gt(save.game)} · level <b>${save.level}</b> of ${GAMES[save.game].levels}`)
+    : mode === 'classic' ? L('Оригинал 1987 года: <kbd>Enter</kbd>, скорость <kbd>1-4</kbd>, стрелки, огонь <kbd>Z</kbd> <kbd>X</kbd>', 'The 1987 original: <kbd>Enter</kbd>, speed <kbd>1-4</kbd>, arrows, fire <kbd>Z</kbd> <kbd>X</kbd>')
+    : L('Стрелки или <kbd>I J K L</kbd> - ходить, <kbd>пробел</kbd> - стрелять, <kbd>G</kbd> - старая и новая картинка', 'Arrows or <kbd>I J K L</kbd> - move, <kbd>space</kbd> - shoot, <kbd>G</kbd> - old and new graphics');
 }
 function message(title, text, btn, then) {
   paused = true; input.clear(); $('msg').hidden = false;
@@ -235,7 +237,7 @@ function drawHD(t) {
   if (hdC.width !== w || hdC.height !== h) { hdC.width = w; hdC.height = h; }
   const kid = mode === 'kid', bot = mode === 'watch';
   hd.draw(bk, t, { playing: kid || bot, id: kid ? save.game : bot ? watch.game : mode,
-    title: kid ? `${GAMES[save.game].title} · ${save.level}` : bot ? `Бот · ${GAMES[watch.game].title} · ${watch.level}` : '' });
+    title: kid ? `${gt(save.game)} · ${save.level}` : bot ? `${L('Бот', 'Bot')} · ${gt(watch.game)} · ${watch.level}` : '' });
 }
 function draw(t) {
   drawHD(t);
@@ -244,12 +246,12 @@ function draw(t) {
   if (glow.width !== w || glow.height !== h) { glow.width = w; glow.height = h; } else gc.clearRect(0, 0, w, h);
   let line = '';
   if (mode === 'kid' && !paused) {
-    if (save.game === 'school') line = LESSONS[save.level - 1]?.hint || '';
+    if (save.game === 'school') { const ls = LESSONS[save.level - 1]; line = ls ? L(ls.hint, ls.en) : ''; }
     if (save.hint) {
       const key = Klad.find(bk, T.key), chests = Klad.find(bk, T.chest), all = save.game === 'klad2' || save.game === 'klad3';
-      if (key.length) { ring(key, '#ffd830', t); line ||= 'Жёлтый кружок - здесь ключ от синей двери'; }
-      else if (all && chests.length) { if (chests.length < 6) ring(chests, '#ffd830', t); line ||= `Собери все клады! Осталось: ${chests.length}`; }
-      else { ring(Klad.find(bk, T.exit), '#40ff40', t); line ||= 'Зелёный кружок - выход'; }
+      if (key.length) { ring(key, '#ffd830', t); line ||= L('Жёлтый кружок - здесь ключ от синей двери', 'The yellow ring marks the key to the blue door'); }
+      else if (all && chests.length) { if (chests.length < 6) ring(chests, '#ffd830', t); line ||= L(`Собери все клады! Осталось: ${chests.length}`, `Collect all the treasure! Left: ${chests.length}`); }
+      else { ring(Klad.find(bk, T.exit), '#40ff40', t); line ||= L('Зелёный кружок - выход', 'The green ring is the exit'); }
     }
   }
   if ($('hintline').textContent !== line) $('hintline').textContent = line;
@@ -271,7 +273,10 @@ function finish() {
   won = true; const school = save.game === 'school', next = GAMES[save.game].next;
   if (next) { save.game = next; save.level = 1; } else save.level = 1;
   store();
-  message(school ? 'Молодец!' : 'Победа!', school ? 'Ты всему научилась. Теперь - настоящий «Клад»!' : next ? `Все 20 лабиринтов пройдены! Дальше - «${GAMES[next].title}».` : 'Ты прошла все 80 лабиринтов!', 'Дальше', () => boot('kid'));
+  message(school ? L('Молодец!', 'Well done!') : L('Победа!', 'Victory!'),
+    school ? L('Ты всему научилась. Теперь - настоящий «Клад»!', 'You have learned it all. Now for the real Klad!')
+      : next ? L(`Все 20 лабиринтов пройдены! Дальше - «${gt(next)}».`, `All 20 mazes done! Next: ${gt(next)}.`) : L('Ты прошла все 80 лабиринтов!', 'You have finished all 80 mazes!'),
+    L('Дальше', 'Next'), () => boot('kid'));
 }
 function restart() { if (mode !== 'kid' || paused) return; input.clear(); Klad.jump(bk, save.level); }
 
@@ -282,13 +287,13 @@ $('watch').onclick = () => {
   // по строке на набор: номера уровней, где у бота есть план; с какого нажмёшь - оттуда и подряд
   $('sets').replaceChildren(...Object.keys(PLANS).map(set => {
     const row = document.createElement('div'), nums = document.createElement('div'), t = document.createElement('span');
-    const [game, mod] = set.split('-'), title = `${GAMES[game].title}${mod === 'walk' ? ', человечки ходят' : mod === 'all' ? ', все клады' : ''}`;
+    const [game, mod] = set.split('-'), title = `${gt(game)}${mod === 'walk' ? L(', человечки ходят', ', enemies walk') : mod === 'all' ? L(', все клады', ', all treasure') : ''}`;
     row.className = 'pack'; nums.className = 'nums';
-    t.textContent = `${title} (${Object.keys(PLANS[set]).length} из ${GAMES[game].levels})`;
+    t.textContent = `${title} (${Object.keys(PLANS[set]).length} ${L('из', 'of')} ${GAMES[game].levels})`;
     for (let n = 1; n <= GAMES[game].levels; n++) {
       const b = document.createElement('button'), has = !!PLANS[set][n];
       b.textContent = n; b.disabled = !has;
-      b.setAttribute('aria-label', `${title}, уровень ${n}${has ? '' : ' - бот пока не умеет'}`);
+      b.setAttribute('aria-label', L(`${title}, уровень ${n}${has ? '' : ' - бот пока не умеет'}`, `${title}, level ${n}${has ? '' : ' - the bot cannot do it yet'}`));
       b.onclick = () => { audio.wake(); watch.choose(set, n); };
       nums.append(b);
     }
@@ -318,14 +323,17 @@ $('openLevels').onclick = () => {
     row.className = 'pack'; nums.className = 'nums';
     for (let n = 1; n <= g.levels; n++) {
       const b = document.createElement('button'), done = save.done[id]?.[n - 1];
-      b.textContent = n; b.setAttribute('aria-pressed', !!done); b.setAttribute('aria-label', `${g.title}, уровень ${n}${done ? ', пройден' : ''}`);
+      b.textContent = n; b.setAttribute('aria-pressed', !!done); b.setAttribute('aria-label', L(`${g.title}, уровень ${n}${done ? ', пройден' : ''}`, `${gt(id)}, level ${n}${done ? ', done' : ''}`));
       b.onclick = () => { save.game = id; save.level = n; store(); audio.wake(); boot('kid'); };
       nums.append(b);
     }
-    const t = document.createElement('span'); t.textContent = g.title; row.append(t, nums); return row;
+    const t = document.createElement('span'); t.textContent = gt(id); row.append(t, nums); return row;
   }));
   drawOpts(); $('levels').hidden = false;
 };
+
+// язык сменился: строка внизу и открытые списки - заново
+I18n.onchange(() => { describe(); if (!$('levels').hidden) $('openLevels').onclick(); if (!$('watchMenu').hidden) $('watch').onclick(); });
 
 // ---- «Смотреть»: бот проходит уровни по заранее найденным планам (node plans.js) ----
 // План годится только такт в такт: тот же старт уровня и ровно по 30000 тактов между нажатиями.
@@ -334,7 +342,7 @@ $('openLevels').onclick = () => {
 const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 const watch = {
   set: 'klad1', game: 'klad1', walk: false, all: false, levels: [], at: 0, level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
-  title() { return `«${GAMES[this.game].title}»${this.walk ? ', человечки ходят' : this.all ? ', все клады' : ''}`; },
+  title() { return L(`«${GAMES[this.game].title}»${this.walk ? ', человечки ходят' : this.all ? ', все клады' : ''}`, `${gt(this.game)}${this.walk ? ', enemies walk' : this.all ? ', all treasure' : ''}`); },
   choose(set, from) {
     const [game, mod] = set.split('-'), levels = Object.keys(PLANS[set]).map(Number).sort((a, b) => a - b);
     Object.assign(this, { set, game, walk: mod === 'walk', all: mod === 'all', levels, at: Math.max(0, levels.indexOf(from)) });
@@ -343,7 +351,7 @@ const watch = {
   begin() { this.plan = PLANS[this.set][this.level]; this.i = this.phase = this.left = this.acc = this.idle = 0; },
   next() {
     if (++this.at < this.levels.length) { this.level = this.levels[this.at]; return boot('watch'); }
-    message('Всё!', `Бот показал все уровни, какие умеет: ${this.levels.length} из ${GAMES[this.game].levels}.`, 'В меню', () => boot('title'));
+    message(L('Всё!', 'That is all!'), L(`Бот показал все уровни, какие умеет: ${this.levels.length} из ${GAMES[this.game].levels}.`, `The bot has shown every level it can do: ${this.levels.length} of ${GAMES[this.game].levels}.`), L('В меню', 'To menu'), () => boot('title'));
   },
   // нажать, держать, отпустить, подождать - как при поиске
   step() {
@@ -362,7 +370,7 @@ const watch = {
       const [r, c] = Klad.hero(bk), onExit = bk.mem[Klad.A.MAP + (r * 32 + c) * 2] === T.exit;
       // уровень пройден: номер вырос, а на последнем - оригинал досчитал попытки в очки
       if (Klad.level(bk) > this.level || this.level === GAMES[this.game].levels && onExit && Klad.lives(bk) === 0) return this.next();
-      if (this.idle > 600) return message('Бот сбился', 'План кончился, а уровень не пройден.', 'Дальше', () => this.next());
+      if (this.idle > 600) return message(L('Бот сбился', 'The bot went off track'), L('План кончился, а уровень не пройден.', 'The plan ran out before the level was done.'), L('Дальше', 'Next'), () => this.next());
     }
   }
 };
