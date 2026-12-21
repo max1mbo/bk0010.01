@@ -52,3 +52,32 @@ test('модель: зарастающий кирпич держит упавш�
   assert.equal(cell[at(6, 16)] & 255, 23, 'под кладом - зарастающий кирпич');
   assert.ok(d[at(5, 17)] < 1e6, `лестница (5,17): ${d[at(5, 17)]}`);
 });
+
+// Человечки жадные (код игры с адреса 7462): падает - вниз; иначе шаг по горизонтали к герою, нельзя - по вертикали,
+// нельзя - стоит. Сверяем с эмулятором каждый шаг на клетку вдоль готовых планов с ходящими человечками.
+test('модель человечка: каждый шаг совпадает с игрой', () => {
+  const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
+  for (const n of [3, 7, 13]) {
+    const rec = JSON.parse(fs.readFileSync(`${__dirname}/../data/plans/klad1-walk-${String(n).padStart(2, '0')}.json`, 'utf8'));
+    const b = K.start(roms, 'klad1', { level: n, speed: 1, sleep: false });
+    let steps = 0;
+    for (const [k, hold, wait] of rec.plan) {
+      if (k) { b.key(BK.KEY[MOVES[k]]); b.keyDown = true; }
+      for (let i = 0; i < hold + wait; i++) {
+        if (i === hold) b.keyDown = false;
+        const cell = Bot.cells(b), was = Bot.foes(b), lv = K.level(b);
+        const want = was.map((e, j) => e.at >= 0 ? Bot.foeStep(cell, e.at, Bot.heroAt(b), was[1 - j].at, e.falling) : e.at);
+        b.run(30000);
+        if (K.level(b) !== lv) break;
+        Bot.foes(b).forEach((e, j) => {
+          const d = Math.abs(e.at - was[j].at);
+          if (was[j].at < 0 || d !== 1 && d !== 32) return;   // стоит, утонул или возродился у выхода
+          steps++;
+          assert.equal(e.at, want[j], `клад ${n}: человечек ${j + 1} из ${was[j].at}`);
+        });
+      }
+      b.keyDown = false;
+    }
+    assert.ok(steps > 50, `клад ${n}: шагов ${steps}`);
+  }
+});
