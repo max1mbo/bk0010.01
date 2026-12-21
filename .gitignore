@@ -4,3 +4,5 @@ roms/
 dist/
 .claude/
 node_modules/
+# Журналы и снимки решателя solve.js
+runs/

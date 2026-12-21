@@ -81,3 +81,27 @@ test('модель человечка: каждый шаг совпадает с
     assert.ok(steps > 50, `клад ${n}: шагов ${steps}`);
   }
 });
+
+// Уровень 10 с ходящими человечками: кирпичей нет, лабиринт - цикл с тупиками, мимо человечка не пройти, его уводят.
+// Путь во времени по модели человечков (foeplan.js) доводит героя до выхода, и в игре он проходит уровень.
+test('мимо человечков: клад 10 с ходящими человечками пройден', () => {
+  const FPM = require('../foeplan.js');
+  const b = K.start(roms, 'klad1', { level: 10, speed: 1, sleep: false });
+  FPM.track(b);
+  for (let i = 0; i < 300; i++) b.run(30000);
+  const FP = FPM(b, { MARGIN: 9, CMARGIN: 3, SAFEN: 2000000, HW: 30 });
+  const exit = K.find(b, K.T.exit).map(([r, c]) => r * 32 + c)[0];
+  let acts = null, replans = 0;
+  for (let s = 0; s < 600 && K.level(b) === 10; s++) {
+    if (!acts || !acts.length || FP.check(Bot.cells(b), acts, 12) >= 0) {
+      acts = FP.safePlan(Bot.cells(b), exit, FP.rdist(Bot.cells(b), exit));
+      assert.ok(acts, `нет пути мимо человечков из ${Bot.heroAt(b)} (${FP.st.why})`);
+      assert.ok(++replans < 20, 'пересчёты по кругу');
+    }
+    const a = acts.shift();
+    if (a === 'wait') FPM.waitCalls(b, FP.WT); else assert.ok(Bot.act(b, a, 1, false), `ход ${a} из ${Bot.heroAt(b)}`);
+    assert.ok(!Bot.foes(b).some(e => e.at === Bot.heroAt(b)), `пойман в ${Bot.heroAt(b)}`);
+  }
+  for (let i = 0; i < 300 && K.level(b) === 10; i++) b.run(30000);
+  assert.equal(K.level(b), 11);
+});
