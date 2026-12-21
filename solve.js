@@ -98,6 +98,8 @@ function gotoWalk(cell, to, plan) {
     if (!acts || !acts.length || FP.check(Bot.cells(b), acts, 12) >= 0) {
       if (++re > 30) return `мимо человечков не вышло: пересчётов ${re}`;
       acts = safePlan(Bot.cells(b), end, rd);
+      // BLIND: модель «отрезан» (карта в ней неизменна) - идти напрямую, пусть рассудит игра
+      if (!acts && process.env.BLIND) { const c = Bot.cells(b); return goto(c, bfs(c, at).prev, to, plan); }
       if (!acts) return `нет пути мимо человечков (${FP.st.why}) из ${f(at)}`;
       if (!acts.length) return null;
     }

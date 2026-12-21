@@ -229,7 +229,7 @@ function estimate(bk, all, down = true) {
   return chests.length * 40 + d + danger(bk, cell, next, near(d0, next));
 }
 // Человечки «Клада» жадные (код игры с адреса 7462, второй - 6552): падает - вниз; иначе шаг по горизонтали
-// к герою, если в его клетке есть бит хода, а впереди не стена и не второй человечек; нельзя - так же по вертикали;
+// к герою, если в его клетке есть бит хода, а впереди не люк (CMPB #11 - восьмеричное) и не второй человечек; нельзя - так же по вертикали;
 // нельзя - стоит. Часы - обороты цикла игры (вызовы этого кода), а не такты: клетку человечек проходит
 // за 4 подшага по 9 вызовов (36), после поворота или с места - за 3 (27); фаза подшага (0, 10, 20, 30) - в слове
 // за клеткой (E1 + 2, E2 + 2), счётчик вызовов - 0o17362 и байт 0o17366. Герой - за 20 вызовов, после поворота за 15.
@@ -243,8 +243,8 @@ function foeStep(cell, e, hero, other, fall = false) {
   const c = cell[e];
   if (fall || !(c & FLOOR)) return e + 32;
   const ec = e & 31, hc = hero & 31;
-  if (ec < hc && c & RIGHT && (cell[e + 1] & 255) !== T.wall && e + 1 !== other) return e + 1;
-  if (ec > hc && c & LEFT && (cell[e - 1] & 255) !== T.wall && e - 1 !== other) return e - 1;
+  if (ec < hc && c & RIGHT && (cell[e + 1] & 255) !== TRAP && e + 1 !== other) return e + 1;
+  if (ec > hc && c & LEFT && (cell[e - 1] & 255) !== TRAP && e - 1 !== other) return e - 1;
   const er = e >> 5, hr = hero >> 5;
   if (er > hr && c & UP && e - 32 !== other) return e - 32;
   if (er < hr && c & DOWN && e + 32 !== other) return e + 32;

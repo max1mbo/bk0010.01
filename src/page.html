@@ -295,7 +295,7 @@ $('watch').onclick = () => {
   // по строке на набор: номера уровней, где у бота есть план; с какого нажмёшь - оттуда и подряд
   $('sets').replaceChildren(...Object.keys(PLANS).map(set => {
     const row = document.createElement('div'), nums = document.createElement('div'), t = document.createElement('span');
-    const [game, mod] = set.split('-'), title = `${gt(game)}${mod === 'walk' ? L(', человечки ходят', ', enemies walk') : mod === 'all' ? L(', все клады', ', all treasure') : ''}`;
+    const [game, mod] = set.split('-'), title = `${gt(game)}${mod === 'walk' ? L(', человечки ходят', ', enemies walk') : mod === 'all' ? L(', все клады', ', all treasure') : mod === 'allwalk' ? L(', все клады, человечки ходят', ', all treasure, enemies walk') : ''}`;
     row.className = 'pack'; nums.className = 'nums';
     t.textContent = `${title} (${Object.keys(PLANS[set]).length} ${L('из', 'of')} ${GAMES[game].levels})`;
     for (let n = 1; n <= GAMES[game].levels; n++) {
@@ -349,14 +349,15 @@ I18n.onchange(() => { describe(); if (!$('levels').hidden) $('openLevels').oncli
 // ---- «Смотреть»: бот проходит уровни по заранее найденным планам (node plans.js) ----
 // План годится только такт в такт: тот же старт уровня и ровно по 30000 тактов между нажатиями.
 // Набор - игра и вариант: 'klad1' (человечки спят), 'klad1-walk' (ходят, как в оригинале),
-// 'klad1-all' (спят, а бот собирает все клады, прежде чем выйти). Уровни без плана пропускаем.
+// 'klad1-all' (спят, а бот собирает все клады, прежде чем выйти), 'klad1-allwalk' (все клады, человечки ходят).
+// Уровни без плана пропускаем.
 const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 const watch = {
   set: 'klad1', game: 'klad1', walk: false, all: false, stop: false, levels: [], at: 0, level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
-  title() { return L(`«${GAMES[this.game].title}»${this.walk ? ', человечки ходят' : this.all ? ', все клады' : ''}`, `${gt(this.game)}${this.walk ? ', enemies walk' : this.all ? ', all treasure' : ''}`); },
+  title() { return L(`«${GAMES[this.game].title}»${this.all ? ', все клады' : ''}${this.walk ? ', человечки ходят' : ''}`, `${gt(this.game)}${this.all ? ', all treasure' : ''}${this.walk ? ', enemies walk' : ''}`); },
   choose(set, from) {
     const [game, mod] = set.split('-'), levels = Object.keys(PLANS[set]).map(Number).sort((a, b) => a - b);
-    Object.assign(this, { set, game, walk: mod === 'walk', all: mod === 'all', levels, at: Math.max(0, levels.indexOf(from)) });
+    Object.assign(this, { set, game, walk: mod === 'walk' || mod === 'allwalk', all: mod === 'all' || mod === 'allwalk', levels, at: Math.max(0, levels.indexOf(from)) });
     this.level = levels[this.at]; boot('watch');
   },
   // пауза (P, щелчок по картинке) и переход к следующему уровню (пробел)

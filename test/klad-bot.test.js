@@ -57,7 +57,7 @@ test('модель: зарастающий кирпич держит упавш�
 // нельзя - стоит. Сверяем с эмулятором каждый шаг на клетку вдоль готовых планов с ходящими человечками.
 test('модель человечка: каждый шаг совпадает с игрой', () => {
   const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
-  for (const n of [3, 7, 13]) {
+  for (const n of [3, 7, 13, 19]) {   // на 19-м человечек не шагает вбок на люк
     const rec = JSON.parse(fs.readFileSync(`${__dirname}/../data/plans/klad1-walk-${String(n).padStart(2, '0')}.json`, 'utf8'));
     const b = K.start(roms, 'klad1', { level: n, speed: 1, sleep: false });
     let steps = 0;
@@ -104,4 +104,38 @@ test('мимо человечков: клад 10 с ходящими челов�
   }
   for (let i = 0; i < 300 && K.level(b) === 10; i++) b.run(30000);
   assert.equal(K.level(b), 11);
+});
+
+// Человечек, ступивший в воду, тонет и сразу появляется в своей точке из записи уровня (+14 первый, +20 второй),
+// а счётчик задержки обнуляется: 256 вызовов он стоит (код игры с 7306 и 6462). Модель foeplan делает то же.
+test('мимо человечков: утонувший появляется в своей точке и стоит', () => {
+  const FPM = require('../foeplan.js');
+  const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
+  let seen = 0;
+  for (const n of [8, 15]) {
+    const rec = JSON.parse(fs.readFileSync(`${__dirname}/../data/plans/klad1-walk-${String(n).padStart(2, '0')}.json`, 'utf8'));
+    const b = K.start(roms, 'klad1', { level: n, speed: 1, sleep: false });
+    FPM.track(b);
+    const FP = FPM(b), r = b.mem[0o17430] | b.mem[0o17431] << 8;
+    const spawn = [0o14, 0o20].map(o => ((b.mem[r + o] | b.mem[r + o + 1] << 8) - 0o14550) >> 1);
+    for (const [k, hold, wait] of rec.plan) {
+      if (k) { b.key(BK.KEY[MOVES[k]]); b.keyDown = true; }
+      for (let i = 0; i < hold + wait; i++) {
+        if (i === hold) b.keyDown = false;
+        const cell = Bot.cells(b), was = Bot.foes(b), s = FP.now(), lv = K.level(b);
+        b.run(30000);
+        if (K.level(b) !== lv) break;
+        Bot.foes(b).forEach((e, j) => {
+          if (was[j].at < 0 || e.at !== spawn[j] || Math.abs(e.at - was[j].at) <= 32) return;
+          const m = FP.sim(cell, s, s.h, 4);
+          assert.ok(m, `клад ${n}: пойман`);
+          assert.equal(m.e[j], spawn[j], `клад ${n}: человечек ${j + 1} не в точке появления`);
+          assert.ok(m.nx[j] > 240, `клад ${n}: стоит ${m.nx[j]} вызовов`);
+          seen++;
+        });
+      }
+      b.keyDown = false;
+    }
+  }
+  assert.ok(seen >= 5, `утоплений ${seen}`);
 });

@@ -34,19 +34,24 @@ module.exports = function make(b, o = {}) {
   // за 4 подшага по 9 вызовов (FS = 36), на повороте за 3 (FT = 27); подшаг - фаза 0, 10, 20, 30 в его записи.
   // Герой - за 20 (HC), на повороте за 15 (HT). Падение - FF на клетку.
   const W = a => b.mem[a] | b.mem[a + 1] << 8;
+  // Утонувший (ступил в воду) сразу появляется в своей точке из записи уровня (+14 первый, +20 второй) и стоит,
+  // пока счётчик задержки не дойдёт до 256 (у первого - 0o17360, до 257 вызовов; у второго - 0o17376, до 256).
+  const REC = W(0o17430), spawn = [0o14, 0o20].map(o => (W(REC + o) - 0o14550) >> 1), WATER = 13, DROWN = 0o400;
   function now() {
-    const F = Bot.foes(b), ph = [W(0o14434), W(0o14444)], cn = [W(0o17362), b.mem[0o17366]];
-    const delay = W(0o17360) <= 0o400 ? 0o401 - W(0o17360) : 0;
+    const F = Bot.foes(b), ph = [W(0o14434), W(0o14444)], cn = [W(0o17362), b.mem[0o17366]], fc = [W(0o17364), b.mem[0o17370]];
+    const dl = [W(0o17360) <= 0o400 ? 0o401 - W(0o17360) : 0, W(0o17376) < 0o400 ? 0o400 - W(0o17376) : 0];
     const cell = Bot.cells(b), h = Bot.heroAt(b), at = F.map(e => e.at), d = [b.foeDir?.[0] || 0, b.foeDir?.[1] || 0];
-    const sd = [false, false], nx = [Infinity, Infinity];
+    const sd = [false, false], nx = [Infinity, Infinity], fl = F.map(e => e.falling);
     F.forEach((e, j) => {
       if (e.at < 0) return;
-      if (e.falling) { nx[j] = delay + FF / 2; return; }
+      const delay = dl[j];
+      if ((cell[e.at] & 255) === WATER) { at[j] = spawn[j]; fl[j] = !(cell[at[j]] & FLOOR); nx[j] = DROWN + FT; return; }   // клетка стала водой под ним
+      if (e.falling) { nx[j] = delay + Math.max(1, ((40 - ph[j]) / 10 - 1) * 5 + (5 - Math.min(fc[j], 4))); return; }   // подшаг падения - 5 вызовов
       const go = Bot.foeStep(cell, e.at, h, at[1 - j], false) - e.at;
       if (!go) { sd[j] = true; return; }                    // стоит: часы не идут, решит, когда герой сменит клетку
       nx[j] = delay + Math.max(1, ((40 - ph[j]) / 10 - 1) * 9 + (9 - Math.min(cn[j], 8)) - (ph[j] === 0 && go !== d[j] ? 9 : 0));
     });
-    return { h, hd: b.heroDir || 0, e: at, d, nx, fl: F.map(e => e.falling), sd, g: 0, up: null, act: null };
+    return { h, hd: b.heroDir || 0, e: at, d, nx, fl, sd, g: 0, up: null, act: null };
   }
   // ход героя из s в nh за dt вызовов; человечки шагают по своим часам. null - пойман.
   // Шаг человечка: в момент nx клетка меняется туда, куда велит правило сейчас; тут же решает следующий шаг:
@@ -59,6 +64,10 @@ module.exports = function make(b, o = {}) {
       const t = nx[j], to = Bot.foeStep(cell, e[j], s.h, e[1 - j], fl[j]);
       if (to === e[j]) { sd[j] = true; nx[j] = Infinity; continue; }
       d[j] = to - e[j]; e[j] = to;
+      if ((cell[to] & 255) === WATER) {                      // утонул: в точку появления, стоит DROWN вызовов
+        e[j] = spawn[j]; if (e[j] === s.h) return null;
+        fl[j] = !(cell[e[j]] & FLOOR); nx[j] = t + DROWN + (fl[j] ? FF : FT); continue;
+      }
       if (e[j] === s.h) return null;
       fl[j] = !(cell[e[j]] & FLOOR);
       if (fl[j]) { nx[j] = t + FF; continue; }
@@ -118,7 +127,7 @@ module.exports = function make(b, o = {}) {
   }
   // предсказание одного хода от настоящего положения (для сверки)
   function predict(cell, a) { const s = now(), m = steps(cell, s.h, s.hd).find(x => x.act === a); if (!m) return null; const r = sim(cell, s, m.j, m.dt); return r && { h: m.j, ...r }; }
-  return { rdist, safePlan, check, predict, now, st, WT };
+  return { rdist, safePlan, check, predict, now, sim, st, WT };
 };
 // обёртка b.run: запоминает (в самой машине, снимки это сохраняют) направление последнего шага героя и человечков
 module.exports.track = function (b) {

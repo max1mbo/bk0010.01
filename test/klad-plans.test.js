@@ -8,15 +8,16 @@ const PLANS = JSON.parse(fs.readFileSync(`${__dirname}/../src/klad-plans.json`, 
 const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 
 for (const [set, plans] of Object.entries(PLANS)) for (const [n, plan] of Object.entries(plans)) test(`план ${set} ${n} проходит уровень`, () => {
-  const [game, mod] = set.split('-'), level = +n, b = K.start(roms, game, { level, speed: 1, sleep: mod !== 'walk' });
+  const [game, mod] = set.split('-'), level = +n, all = mod === 'all' || mod === 'allwalk';
+  const b = K.start(roms, game, { level, speed: 1, sleep: mod !== 'walk' && mod !== 'allwalk' });
   const moves = plan.map(([k, hold, wait]) => ({ key: MOVES[k], hold, wait }));
   // «все клады»: ход за ходом, сколько кладов было на карте, когда уровень кончился
   let left = -1;
   // предмет 5 нарисован точно как клад - для «всех кладов» он тоже клад
   const chests = () => K.find(b, K.T.chest).length + K.find(b, K.T.life).length;
-  if (mod === 'all') for (const m of moves) { const was = chests(); Bot.replay(b, [m]); if (K.level(b) > level) { left = was; break; } left = chests(); }
+  if (all) for (const m of moves) { const was = chests(); Bot.replay(b, [m]); if (K.level(b) > level) { left = was; break; } left = chests(); }
   else Bot.replay(b, moves);
   const [r, c] = K.hero(b), onExit = b.mem[K.A.MAP + (r * 32 + c) * 2] === K.T.exit;
   assert.ok(K.level(b) === level + 1 || onExit, `${set} ${n} не пройден`);
-  if (mod === 'all') assert.strictEqual(left, 0, `${set} ${n}: вышел, оставив клады`);
+  if (all) assert.strictEqual(left, 0, `${set} ${n}: вышел, оставив клады`);
 });

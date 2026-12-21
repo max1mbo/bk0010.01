@@ -152,15 +152,15 @@ function shorten(game, from, to, enemies) {
   }
 }
 
-// { "klad1": { "3": план }, "klad1-walk": {...}, "klad1-all": {...} (все клады), ... }
+// { "klad1": { "3": план }, "klad1-walk": {...}, "klad1-all": {...} (все клады), "klad1-allwalk" (все клады, человечки ходят), ... }
 function pack() {
   const out = {};
   for (const f of fs.readdirSync(DIR).filter(f => f.endsWith('.json')).sort()) {
     const rec = JSON.parse(fs.readFileSync(`${DIR}/${f}`, 'utf8'));
-    if (rec.ok && rec.speed === speed) (out[rec.game + (rec.all ? '-all' : rec.enemies === 'walk' ? '-walk' : '')] ||= {})[rec.level] = rec.plan;
+    if (rec.ok && rec.speed === speed) (out[rec.game + (rec.all ? (rec.enemies === 'walk' ? '-allwalk' : '-all') : rec.enemies === 'walk' ? '-walk' : '')] ||= {})[rec.level] = rec.plan;
   }
-  // порядок в меню: игра, потом её варианты - человечки ходят, все клады
-  const rank = k => k.split('-')[0] + ' ' + ['', 'walk', 'all'].indexOf(k.split('-')[1] || '');
+  // порядок в меню: игра, потом её варианты - человечки ходят, все клады, все клады с ходящими
+  const rank = k => k.split('-')[0] + ' ' + ['', 'walk', 'all', 'allwalk'].indexOf(k.split('-')[1] || '');
   const sorted = Object.fromEntries(Object.entries(out).sort(([a], [b]) => rank(a) < rank(b) ? -1 : 1));
   fs.writeFileSync(OUT, JSON.stringify(sorted) + '\n');
   for (const [k, v] of Object.entries(out)) console.log(k, Object.keys(v).length, 'уровней');
