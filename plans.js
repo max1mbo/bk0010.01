@@ -118,6 +118,16 @@ function shorten(game, from, to, enemies) {
       hooks.sort((x, y) => y.gain - x.gain);
       for (const h of hooks.slice(0, 40)) if (attempt(names.slice(0, h.a).concat(h.w, names.slice(h.b)))) { changed = true; break; }
       if (changed) continue;
+      // выстрел издалека, а потом бег к кирпичу: выстрелить позже, на k шагов ближе (пуля летит клетку
+      // за ~7 тактов, как шаг героя, так что огонь вплотную короче на столько же)
+      for (let i = 0; i < names.length && !changed; i++) {
+        const dir = names[i] === 'lat' ? 'right' : names[i] === 'rus' ? 'left' : null;
+        if (!dir) continue;
+        let run = 0; while (names[i + 1 + run] === dir) run++;
+        for (let k = run; k >= 1 && !changed; k--)
+          if (attempt(names.slice(0, i).concat(names.slice(i + 1, i + 1 + k), [names[i]], names.slice(i + 1 + k)))) changed = true;
+      }
+      if (changed) continue;
       // по одному: ожидание или выстрел
       for (let i = names.length - 1; i >= 0 && !changed; i--)
         if (['wait', 'lat', 'rus'].includes(names[i]) && attempt(names.slice(0, i).concat(names.slice(i + 1)))) changed = true;
@@ -131,14 +141,17 @@ function shorten(game, from, to, enemies) {
   }
 }
 
-// { "klad1": { "3": план }, "klad1-walk": {...}, ... }
+// { "klad1": { "3": план }, "klad1-walk": {...}, "klad1-all": {...} (все клады), ... }
 function pack() {
   const out = {};
   for (const f of fs.readdirSync(DIR).filter(f => f.endsWith('.json')).sort()) {
     const rec = JSON.parse(fs.readFileSync(`${DIR}/${f}`, 'utf8'));
-    if (rec.ok && rec.speed === speed) (out[rec.game + (rec.enemies === 'walk' ? '-walk' : '')] ||= {})[rec.level] = rec.plan;
+    if (rec.ok && rec.speed === speed) (out[rec.game + (rec.all ? '-all' : rec.enemies === 'walk' ? '-walk' : '')] ||= {})[rec.level] = rec.plan;
   }
-  fs.writeFileSync(OUT, JSON.stringify(out) + '\n');
+  // порядок в меню: игра, потом её варианты - человечки ходят, все клады
+  const rank = k => k.split('-')[0] + ' ' + ['', 'walk', 'all'].indexOf(k.split('-')[1] || '');
+  const sorted = Object.fromEntries(Object.entries(out).sort(([a], [b]) => rank(a) < rank(b) ? -1 : 1));
+  fs.writeFileSync(OUT, JSON.stringify(sorted) + '\n');
   for (const [k, v] of Object.entries(out)) console.log(k, Object.keys(v).length, 'уровней');
 }
 

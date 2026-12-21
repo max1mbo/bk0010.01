@@ -268,9 +268,12 @@ function act(bk, name, speed, all) {
     let j = -1;
     for (let x = (before & 31) + dx; x >= 0 && x < 32; x += dx) { const t = bk.mem[A.MAP + 2 * (row + x)]; if (t === T.wall) break; if (t === T.brick) { j = row + x; break; } }
     if (j < 0) return null;
+    // пуля летит клетку за ~7 тактов: огонь держат 17 + 7·d (по планам), с запасом; раньше было 150 -
+    // и кирпичи дальше 19 клеток не прожигались никогда, хотя пуля долетает
+    const far = Math.abs((j & 31) - (before & 31)), limit = 60 + 8 * far;
     let hold = 0, wait = 0;
     bk.key(BK.KEY[name]); bk.keyDown = true;
-    while (hold < 150 && bk.mem[A.MAP + 2 * j] !== T.empty) { step(); hold++; }
+    while (hold < limit && bk.mem[A.MAP + 2 * j] !== T.empty) { step(); hold++; }
     bk.keyDown = false;
     if (bk.mem[A.MAP + 2 * j] !== T.empty) return null;
     for (; wait < 4; wait++) step();

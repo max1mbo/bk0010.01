@@ -282,7 +282,7 @@ $('watch').onclick = () => {
   // по строке на набор: номера уровней, где у бота есть план; с какого нажмёшь - оттуда и подряд
   $('sets').replaceChildren(...Object.keys(PLANS).map(set => {
     const row = document.createElement('div'), nums = document.createElement('div'), t = document.createElement('span');
-    const [game, walk] = set.split('-'), title = `${GAMES[game].title}${walk ? ', человечки ходят' : ''}`;
+    const [game, mod] = set.split('-'), title = `${GAMES[game].title}${mod === 'walk' ? ', человечки ходят' : mod === 'all' ? ', все клады' : ''}`;
     row.className = 'pack'; nums.className = 'nums';
     t.textContent = `${title} (${Object.keys(PLANS[set]).length} из ${GAMES[game].levels})`;
     for (let n = 1; n <= GAMES[game].levels; n++) {
@@ -329,14 +329,15 @@ $('openLevels').onclick = () => {
 
 // ---- «Смотреть»: бот проходит уровни по заранее найденным планам (node plans.js) ----
 // План годится только такт в такт: тот же старт уровня и ровно по 30000 тактов между нажатиями.
-// Набор - игра и человечки: 'klad1' (спят), 'klad1-walk' (ходят, как в оригинале). Уровни без плана пропускаем.
+// Набор - игра и вариант: 'klad1' (человечки спят), 'klad1-walk' (ходят, как в оригинале),
+// 'klad1-all' (спят, а бот собирает все клады, прежде чем выйти). Уровни без плана пропускаем.
 const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 const watch = {
-  set: 'klad1', game: 'klad1', walk: false, levels: [], at: 0, level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
-  title() { return `«${GAMES[this.game].title}»${this.walk ? ', человечки ходят' : ''}`; },
+  set: 'klad1', game: 'klad1', walk: false, all: false, levels: [], at: 0, level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
+  title() { return `«${GAMES[this.game].title}»${this.walk ? ', человечки ходят' : this.all ? ', все клады' : ''}`; },
   choose(set, from) {
-    const [game, walk] = set.split('-'), levels = Object.keys(PLANS[set]).map(Number).sort((a, b) => a - b);
-    Object.assign(this, { set, game, walk: !!walk, levels, at: Math.max(0, levels.indexOf(from)) });
+    const [game, mod] = set.split('-'), levels = Object.keys(PLANS[set]).map(Number).sort((a, b) => a - b);
+    Object.assign(this, { set, game, walk: mod === 'walk', all: mod === 'all', levels, at: Math.max(0, levels.indexOf(from)) });
     this.level = levels[this.at]; boot('watch');
   },
   begin() { this.plan = PLANS[this.set][this.level]; this.i = this.phase = this.left = this.acc = this.idle = 0; },
