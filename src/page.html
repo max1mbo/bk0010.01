@@ -84,6 +84,8 @@ kbd { font: inherit; color: var(--y); }
     <span id="where"></span>
     <button id="hdBtn" title="G">HD</button>
     <button id="hint" title="H" data-en="Hint">Подсказка</button>
+    <button id="wPause" title="P" data-en="Pause">Пауза</button>
+    <button id="wNext" title="Space" data-en="Next level">Следующий</button>
     <button id="again" title="R" data-en="Restart">Сначала</button>
     <button id="sound" title="M" data-en="Sound">Звук</button>
     <button id="toMenu" title="Esc" data-en="Menu">Меню</button>
@@ -126,7 +128,7 @@ let bk, brain = null, mode = 'title';   // title | kid | classic | watch; brain 
 let paused = false, shown = 1, baseLives = 5, won = false, facing = 'right';
 
 function boot(m) {
-  mode = m; input.clear(); won = false; paused = false; hidePanels();
+  mode = m; input.clear(); won = false; paused = false; watch.stop = false; hidePanels();
   if (m === 'kid') {
     bk = Klad.start(ROMS, save.game, { level: save.level, speed: save.speed, sleep: save.enemies === 'sleep' });
     Klad.quietKeys(bk);
@@ -144,10 +146,12 @@ function describe() {
   const kid = mode === 'kid';
   Touch.use(mode === 'title' || mode === 'watch' ? null : mode);
   for (const id of ['hint', 'again']) $(id).hidden = !kid;
+  for (const id of ['wPause', 'wNext']) $(id).hidden = mode !== 'watch';
+  $('wPause').setAttribute('aria-pressed', watch.stop);
   $('toMenu').hidden = mode === 'title';
   $('hint').setAttribute('aria-pressed', save.hint); $('sound').setAttribute('aria-pressed', save.sound);
   $('hdBtn').setAttribute('aria-pressed', save.hd); $('hd').classList.toggle('off', !save.hd);
-  $('where').innerHTML = mode === 'watch' ? L(`Играет бот: ${watch.title()} · уровень <b>${watch.level}</b> · <kbd>Esc</kbd> - меню`, `Bot playing: ${watch.title()} · level <b>${watch.level}</b> · <kbd>Esc</kbd> - menu`)
+  $('where').innerHTML = mode === 'watch' ? L(`Играет бот: ${watch.title()} · уровень <b>${watch.level}</b> · <kbd>P</kbd> - пауза, <kbd>пробел</kbd> - дальше`, `Bot playing: ${watch.title()} · level <b>${watch.level}</b> · <kbd>P</kbd> - pause, <kbd>space</kbd> - next`)
     : kid ? L(`${gt(save.game)} · уровень <b>${save.level}</b> из ${GAMES[save.game].levels}`, `${gt(save.game)} · level <b>${save.level}</b> of ${GAMES[save.game].levels}`)
     : mode === 'classic' ? L('Оригинал 1987 года: <kbd>Enter</kbd>, скорость <kbd>1-4</kbd>, стрелки, огонь <kbd>Z</kbd> <kbd>X</kbd>', 'The 1987 original: <kbd>Enter</kbd>, speed <kbd>1-4</kbd>, arrows, fire <kbd>Z</kbd> <kbd>X</kbd>')
     : L('Стрелки или <kbd>I J K L</kbd> - ходить, <kbd>пробел</kbd> - стрелять, <kbd>G</kbd> - старая и новая картинка', 'Arrows or <kbd>I J K L</kbd> - move, <kbd>space</kbd> - shoot, <kbd>G</kbd> - old and new graphics');
@@ -194,6 +198,9 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.code === 'KeyG' && !e.repeat) return $('hdBtn').click();
+  if (mode === 'watch' && !paused && (e.code === 'KeyP' || e.code === 'Space')) {
+    e.preventDefault(); document.activeElement?.blur?.(); if (!e.repeat) e.code === 'KeyP' ? watch.pause() : watch.skip(); return;
+  }
   if (mode === 'title' || mode === 'watch' || paused) return;
   const c = e.code;
   if (MOVE[c] || FIRE[c] || c === 'Space') e.preventDefault();
@@ -245,6 +252,7 @@ function draw(t) {
   const w = Math.round(glow.clientWidth * devicePixelRatio), h = Math.round(glow.clientHeight * devicePixelRatio);
   if (glow.width !== w || glow.height !== h) { glow.width = w; glow.height = h; } else gc.clearRect(0, 0, w, h);
   let line = '';
+  if (mode === 'watch' && watch.stop && !paused) line = L('Пауза: P или щелчок - дальше смотреть, пробел - следующий уровень', 'Paused: P or click to resume, space for the next level');
   if (mode === 'kid' && !paused) {
     if (save.game === 'school') { const ls = LESSONS[save.level - 1]; line = ls ? L(ls.hint, ls.en) : ''; }
     if (save.hint) {
@@ -304,6 +312,9 @@ $('watch').onclick = () => {
 $('closeWatch').onclick = closeWatch;
 function closeWatch() { $('watchMenu').hidden = true; $('watch').focus(); }
 $('toMenu').onclick = () => boot('title');
+$('wPause').onclick = e => { watch.pause(); e.currentTarget.blur(); };
+$('wNext').onclick = e => { watch.skip(); e.currentTarget.blur(); };
+$('stage').addEventListener('click', e => { if (e.target.tagName === 'CANVAS') watch.pause(); });
 $('again').onclick = e => { e.currentTarget.blur(); restart(); };
 $('hint').onclick = e => { save.hint = !save.hint; store(); describe(); e.currentTarget.blur(); };
 $('hdBtn').onclick = e => { save.hd = !save.hd; hdUntil = performance.now() + 900; store(); describe(); e.currentTarget.blur(); };
@@ -341,13 +352,16 @@ I18n.onchange(() => { describe(); if (!$('levels').hidden) $('openLevels').oncli
 // 'klad1-all' (спят, а бот собирает все клады, прежде чем выйти). Уровни без плана пропускаем.
 const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 const watch = {
-  set: 'klad1', game: 'klad1', walk: false, all: false, levels: [], at: 0, level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
+  set: 'klad1', game: 'klad1', walk: false, all: false, stop: false, levels: [], at: 0, level: 1, plan: null, i: 0, phase: 0, left: 0, acc: 0, idle: 0,
   title() { return L(`«${GAMES[this.game].title}»${this.walk ? ', человечки ходят' : this.all ? ', все клады' : ''}`, `${gt(this.game)}${this.walk ? ', enemies walk' : this.all ? ', all treasure' : ''}`); },
   choose(set, from) {
     const [game, mod] = set.split('-'), levels = Object.keys(PLANS[set]).map(Number).sort((a, b) => a - b);
     Object.assign(this, { set, game, walk: mod === 'walk', all: mod === 'all', levels, at: Math.max(0, levels.indexOf(from)) });
     this.level = levels[this.at]; boot('watch');
   },
+  // пауза (P, щелчок по картинке) и переход к следующему уровню (пробел)
+  pause(on = !this.stop) { if (mode !== 'watch' || paused) return; this.stop = on; this.acc = 0; describe(); },
+  skip() { if (mode !== 'watch' || paused) return; this.stop = false; this.next(); },
   begin() { this.plan = PLANS[this.set][this.level]; this.i = this.phase = this.left = this.acc = this.idle = 0; },
   next() {
     if (++this.at < this.levels.length) { this.level = this.levels[this.at]; return boot('watch'); }
@@ -381,7 +395,7 @@ function tick(t) {
   const dt = Math.min(0.05, (t - prev) / 1000); prev = t;
   if (!paused && dt > 0) {
     // мелкими шагами, чтобы клавиши и попытки обрабатывались вовремя
-    if (mode === 'watch') watch.run(dt);
+    if (mode === 'watch') { if (!watch.stop) watch.run(dt); }
     else for (let left = dt * BK.CPU_HZ; left > 0 && !paused; left -= 30000) {
       input.apply(); bk.run(Math.min(left, 30000)); if (brain) brain.step(); if (mode === 'kid') rules();
     }
