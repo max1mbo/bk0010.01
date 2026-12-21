@@ -3,7 +3,8 @@
 //   в коде      L('Играть', 'Play')
 //   в разметке  <button data-en="Play">Играть</button>, подсказки - data-en-title, aria-label - data-en-aria
 // Выбор общий для всех игр (localStorage 'lang'); ссылка с ?lang=en открывается сразу по-английски,
-// без выбора язык берётся из браузера. Переключатель EN | RU встаёт в #bar или в правый верхний угол.
+// без выбора язык берётся из браузера. Переключатель EN | RU встаёт в #bar или в правый верхний угол
+// и ставит ?lang= в адрес.
 (function (root) {
   'use strict';
   let lang = 'ru';
@@ -25,6 +26,8 @@
   function set(l) {
     if (l === lang) return; lang = l;
     try { localStorage.setItem('lang', l); } catch { /* пусть хоть до перезагрузки */ }
+    // адрес - вслед за языком: ссылку можно сразу копировать, перезагрузка не вернёт прежний язык
+    try { const u = new URL(location.href); u.searchParams.set('lang', l); history.replaceState(history.state, '', u); } catch { /* file:// и т. п. */ }
     apply(); root.Touch?.refresh?.(); for (const f of hooks) f(lang);
   }
   function switcher() {
