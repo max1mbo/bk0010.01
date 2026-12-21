@@ -27,3 +27,28 @@ for (let n = 1; n <= 4; n++) test(`бот проходит урок ${n}`, () =>
 test('бот проходит клад 9: длинная стена вплотную', () => pass('klad1', 9));
 // последний уровень: номер не растёт, а попытки уходят в очки - это не смерть
 test('бот проходит клад 20: последний уровень', () => pass('klad1', 20));
+
+// «Клад-2» 7: ряд кирпичей над лестницей прожигают и спускаются из дыры по лестнице вниз,
+// (17,3) -> (18,3); модель пускала из прожжённой клетки только вбок, и вся левая часть была недостижима
+test('модель: из прожжённого кирпича вниз на лестницу', () => {
+  const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
+  const rec = JSON.parse(fs.readFileSync(`${__dirname}/../data/plans/klad2-sleep-07.json`, 'utf8'));
+  const b = K.start(roms, 'klad2', { level: 7, speed: 1, sleep: true });
+  Bot.replay(b, rec.plan.slice(0, 12).map(([k, hold, wait]) => ({ key: MOVES[k], hold, wait })));
+  const cell = Bot.cells(b), at = (r, c) => r * 32 + c, d = Bot.dig(cell, Bot.heroAt(b), true, true);
+  assert.deepEqual([Bot.heroAt(b) >> 5, Bot.heroAt(b) & 31], [15, 6]);
+  assert.ok(d[at(18, 3)] < 1e6, `лестница под прожжённым (17,3): ${d[at(18, 3)]}`);
+  assert.ok(d[at(19, 6)] < 1e6, `клад (19,6): ${d[at(19, 6)]}`);
+});
+
+// «Клад-2» 16: герой падает за кладом (5,16) и встаёт на зарастающий кирпич (6,16), стадия 23,
+// потом уходит вправо на лестницу (5,17); модель роняла его сквозь зарастающий кирпич
+test('модель: зарастающий кирпич держит упавшего', () => {
+  const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
+  const rec = JSON.parse(fs.readFileSync(`${__dirname}/../data/plans/klad2-sleep-16.json`, 'utf8'));
+  const b = K.start(roms, 'klad2', { level: 16, speed: 1, sleep: true });
+  Bot.replay(b, rec.plan.slice(0, 335).map(([k, hold, wait]) => ({ key: MOVES[k], hold, wait })));
+  const cell = Bot.cells(b), at = (r, c) => r * 32 + c, d = Bot.dig(cell, Bot.heroAt(b), true, true);
+  assert.equal(cell[at(6, 16)] & 255, 23, 'под кладом - зарастающий кирпич');
+  assert.ok(d[at(5, 17)] < 1e6, `лестница (5,17): ${d[at(5, 17)]}`);
+});

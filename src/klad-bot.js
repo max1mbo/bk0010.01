@@ -28,13 +28,15 @@ const heroAt = bk => (w(bk, A.HERO) - A.MAP) >> 1;
 const falling = bk => { const c = w(bk, A.MAP + 2 * heroAt(bk)); return !(c & FLOOR) || w(bk, 0o14420) === FALLING && !!(c & THROUGH); };
 const cells = bk => { const c = new Uint16Array(N); for (let i = 0; i < N; i++) c[i] = w(bk, A.MAP + 2 * i); return c; };
 const deadly = t => t === T.water || t === T.deep;
+const GROW = t => t >= 21 && t <= 23;       // прожжённый кирпич зарастает: сбоку в него входят, сверху он держит
 
 // Куда герой может попасть из клетки i за один шаг: только бит направления своей клетки.
 // Без опоры (0o4000) падает и летит, пока клетки сквозные (0o2000), даже сквозь мостики.
-function moves(cell, i) {
+// floor = true: стоит, даже если у клетки нет бита пола (под ней зарастающий кирпич)
+function moves(cell, i, floor = false) {
   const c = cell[i], out = [];
   const go = j => { if (j >= 0 && j < N && !deadly(cell[j] & 255)) out.push(j); };
-  if (!(c & FLOOR)) { const j = land(cell, i); if (j >= 0) out.push(j); return out; }
+  if (!(c & FLOOR) && !floor) { const j = land(cell, i); if (j >= 0) out.push(j); return out; }
   if (c & RIGHT && (i & 31) < 31) go(i + 1);
   if (c & LEFT && (i & 31) > 0) go(i - 1);
   if (c & UP) go(i - 32);
@@ -159,6 +161,7 @@ function reach(cell, from, doors, burnt, at, ready, down, pred = null) {
     const land = (j, t) => { for (const [x, tx] of got) if (tx < fly[x]) { fly[x] = tx; if (pred && tx < dist[x]) pred[x] = i; } edge(j, t); };
     for (let j = i + 32, c = 1; j < N; j += 32) {
       if (deadly(type(j))) return;
+      if (GROW(type(j)) && c > 1) land(j - 32, d + c - 1);   // встал на зарастающий («Клад-2» 16, (5,16) над (6,16))
       // падающий пролетает мосты, в том числе под прожжённым кирпичом
       const sj = type(j) === T.brick && !down ? 0 : soft(j, d + c);
       if (sj) { c += sj; if ((solid(j + 32) || cell[j] & FLOOR) && type(j + 32) !== T.bridge) return land(j, d + c); if (under(j + 32)) land(j, d + c); continue; }
@@ -180,11 +183,14 @@ function reach(cell, from, doors, burnt, at, ready, down, pred = null) {
       if ((i & 31) < 31) side(i + 1);
       if ((i & 31) > 0) side(i - 1);
       if (over) fall(i, d);
+      // под дырой лестница: по ней вниз («Клад-2» 7, (17,3) -> (18,3))
+      if (i + 32 < N && type(i + 32) === T.ladder) edge(i + 32, d + 1);
       continue;
     }
     // без пола - падение, и сквозь прожжённые кирпичи тоже (как из моста над сожжённой перекладиной)
-    if (!(cell[i] & FLOOR)) { fall(i, d); continue; }
-    for (const j of moves(cell, i)) edge(j, d + 1);
+    const grow = i + 32 < N && GROW(type(i + 32));
+    if (!(cell[i] & FLOOR)) { fall(i, d); if (!grow) continue; }
+    for (const j of moves(cell, i, grow)) edge(j, d + 1);
     if (under(i + 32)) fall(i, d);   // провалиться в прожжённое, и с лестницы тоже (вниз по ней в дыру)
     if ((i & 31) < 31) { const sj = soft(i + 1, d); if (sj) edge(i + 1, d + sj); }
     if ((i & 31) > 0) { const sj = soft(i - 1, d); if (sj) edge(i - 1, d + sj); }
