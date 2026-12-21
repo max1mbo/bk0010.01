@@ -3,7 +3,7 @@
 //   node plans.js solve игра [от] [до] [walk] - бот ищет прохождения и пишет data/plans/<игра>-<sleep|walk>-NN.json:
 //       найден - план, проверенный повтором с того же старта; нет - путь к лучшему состоянию (best).
 //       Уже пройденные уровни пропускает: план повторяется такт в такт, искать заново незачем.
-//   node plans.js shorten игра [от] [до] [walk] - спрямляет найденные планы (петли, лишние ожидания и выстрелы).
+//   node plans.js shorten игра [от] [до] [walk|all] - спрямляет найденные планы (петли, лишние ожидания и выстрелы).
 //   node plans.js pack - собирает проверенные планы в src/klad-plans.json, его встраивает build.js.
 // План - [[ход, держать, ждать], ...]; ход: 0 - ничего, дальше по MOVES; держать и ждать - в тактах по 30000.
 'use strict';
@@ -45,18 +45,22 @@ function solve(game, from, to, enemies) {
 // Спрямить план: вырезать петли (герой вернулся в ту же клетку) и лишние ожидания и выстрелы.
 // Повтор - по именам ходов (act держит клавишу, пока герой не перейдёт в соседнюю клетку): после вырезки
 // сдвигаются тайминги кирпичей и человечков, так что каждое сокращение проверяется до конца уровня.
-function run(r, game, n, sleep, lead, names) {
+function run(r, game, n, sleep, lead, names, allch = false) {
   const b = K.start(r, game, { level: n, speed, sleep }), plan = [lead], cells = [], maps = [];
   Bot.replay(b, [lead]);
   const at = () => { const [row, col] = K.hero(b); return row * 32 + col; }, start0 = at();
   // в «Кладе-2» и «Кладе-3» на выход можно встать и не собрав клады - тогда уровень не кончается
-  const all = game === 'klad2' || game === 'klad3';
+  // allch - набор «все клады» в «Кладе»: выйти, оставив клад, нельзя (план так короче, но не тот)
+  const all = game === 'klad2' || game === 'klad3' || allch;
   const done = () => K.level(b) > n || b.mem[K.A.MAP + 2 * at()] === K.T.exit && (!all || !K.find(b, K.T.chest).length);
   let lives = K.lives(b);
   for (const name of names) {
     maps.push(Bot.cells(b));
-    const m = Bot.act(b, name, speed, all);
+    // 'wait:N' - ожидание ровно N тактов (поиск ждёт, например, приземления), а не act('wait')
+    if (name.startsWith('wait:')) { const w = +name.slice(5); for (let i = 0; i < w; i++) b.run(30000); if (K.lives(b) < lives) return null; plan.push({ key: null, hold: 0, wait: w }); cells.push(at()); if (done()) return { plan, cells, maps, start0 }; continue; }
+    const left = allch ? K.find(b, K.T.chest).length : 0, m = Bot.act(b, name, speed, all);
     if (!m || K.lives(b) < lives) return null;
+    if (allch && left && K.level(b) > n) return null;
     lives = K.lives(b); plan.push(m); cells.push(at());
     if (done()) return { plan, cells, maps, start0 };
   }
@@ -79,7 +83,7 @@ function shortest(cell, from, to) {
 }
 const ticks = p => p.reduce((t, m) => t + m.hold + m.wait, 0);
 function shorten(game, from, to, enemies) {
-  const r = roms(game), sleep = enemies === 'sleep';
+  const r = roms(game), sleep = enemies !== 'walk', allch = enemies === 'all';
   for (let n = from; n <= to; n++) {
     const f = file(game, enemies, n);
     if (!fs.existsSync(f)) continue;
@@ -87,11 +91,14 @@ function shorten(game, from, to, enemies) {
     if (!rec.ok) continue;
     const t0 = Date.now(), plan0 = rec.plan.map(([k, hold, wait]) => ({ key: MOVES[k], hold, wait }));
     const lead = plan0[0];
-    let names = plan0.slice(1).map(m => m.key || 'wait'), best = run(r, game, n, sleep, lead, names);
+    // ходы - по именам; ожидания сначала как act('wait'), а если так не повторяется - точной длины
+    let exact = false, nm = m => m.key || (exact ? 'wait:' + m.wait : 'wait');
+    let names = plan0.slice(1).map(nm), best = run(r, game, n, sleep, lead, names, allch);
+    if (!best) { exact = true; names = plan0.slice(1).map(nm); best = run(r, game, n, sleep, lead, names, allch); }
     if (!best) { console.log(`${game} ${enemies} ${n}: по именам ходов не повторяется, пропускаю`); continue; }
     const before = ticks(plan0);
     let tries = 0;
-    const attempt = cand => { tries++; const x = run(r, game, n, sleep, lead, cand); if (x && ticks(x.plan) < ticks(best.plan)) { names = x.plan.slice(1).map(m => m.key || 'wait'); best = x; return true; } return false; };
+    const attempt = cand => { tries++; const x = run(r, game, n, sleep, lead, cand, allch); if (x && ticks(x.plan) < ticks(best.plan)) { names = x.plan.slice(1).map(nm); best = x; return true; } return false; };
     for (let changed = true; changed;) {
       changed = false;
       // петли, от длинных к коротким: ходы i+1..j, после которых герой там же, где после хода i
@@ -130,7 +137,10 @@ function shorten(game, from, to, enemies) {
       if (changed) continue;
       // по одному: ожидание или выстрел
       for (let i = names.length - 1; i >= 0 && !changed; i--)
-        if (['wait', 'lat', 'rus'].includes(names[i]) && attempt(names.slice(0, i).concat(names.slice(i + 1)))) changed = true;
+        if ((['wait', 'lat', 'rus'].includes(names[i]) || names[i].startsWith('wait:')) && attempt(names.slice(0, i).concat(names.slice(i + 1)))) changed = true;
+      // точное ожидание - вдвое короче
+      for (let i = names.length - 1; i >= 0 && !changed; i--)
+        if (names[i].startsWith('wait:') && +names[i].slice(5) > 1 && attempt(names.slice(0, i).concat(['wait:' + (+names[i].slice(5) >> 1)], names.slice(i + 1)))) changed = true;
     }
     const after = ticks(best.plan);
     if (after < before) {
@@ -157,6 +167,6 @@ function pack() {
 
 const [cmd, game, from, to, walk] = process.argv.slice(2);
 if (cmd === 'solve' && K.GAMES[game]) solve(game, +from || 1, +to || K.GAMES[game].levels, walk === 'walk' ? 'walk' : 'sleep');
-else if (cmd === 'shorten' && K.GAMES[game]) shorten(game, +from || 1, +to || K.GAMES[game].levels, walk === 'walk' ? 'walk' : 'sleep');
+else if (cmd === 'shorten' && K.GAMES[game]) shorten(game, +from || 1, +to || K.GAMES[game].levels, ['walk', 'all'].includes(walk) ? walk : 'sleep');
 else if (cmd === 'pack') pack();
 else console.log('node plans.js solve|shorten игра [от] [до] [walk] | node plans.js pack');
