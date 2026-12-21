@@ -12,7 +12,9 @@ for (const [set, plans] of Object.entries(PLANS)) for (const [n, plan] of Object
   const moves = plan.map(([k, hold, wait]) => ({ key: MOVES[k], hold, wait }));
   // «все клады»: ход за ходом, сколько кладов было на карте, когда уровень кончился
   let left = -1;
-  if (mod === 'all') for (const m of moves) { const was = K.find(b, K.T.chest).length; Bot.replay(b, [m]); if (K.level(b) > level) { left = was; break; } left = K.find(b, K.T.chest).length; }
+  // предмет 5 нарисован точно как клад - для «всех кладов» он тоже клад
+  const chests = () => K.find(b, K.T.chest).length + K.find(b, K.T.life).length;
+  if (mod === 'all') for (const m of moves) { const was = chests(); Bot.replay(b, [m]); if (K.level(b) > level) { left = was; break; } left = chests(); }
   else Bot.replay(b, moves);
   const [r, c] = K.hero(b), onExit = b.mem[K.A.MAP + (r * 32 + c) * 2] === K.T.exit;
   assert.ok(K.level(b) === level + 1 || onExit, `${set} ${n} не пройден`);

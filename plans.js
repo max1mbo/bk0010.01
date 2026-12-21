@@ -58,7 +58,8 @@ function run(r, game, n, sleep, lead, names, allch = false) {
     maps.push(Bot.cells(b));
     // 'wait:N' - ожидание ровно N тактов (поиск ждёт, например, приземления), а не act('wait')
     if (name.startsWith('wait:')) { const w = +name.slice(5); for (let i = 0; i < w; i++) b.run(30000); if (K.lives(b) < lives) return null; plan.push({ key: null, hold: 0, wait: w }); cells.push(at()); if (done()) return { plan, cells, maps, start0 }; continue; }
-    const left = allch ? K.find(b, K.T.chest).length : 0, m = Bot.act(b, name, speed, all);
+    // «все клады»: и предмет 5 - он нарисован точно как клад
+    const left = allch ? K.find(b, K.T.chest).length + K.find(b, K.T.life).length : 0, m = Bot.act(b, name, speed, all);
     if (!m || K.lives(b) < lives) return null;
     if (allch && left && K.level(b) > n) return null;
     lives = K.lives(b); plan.push(m); cells.push(at());
