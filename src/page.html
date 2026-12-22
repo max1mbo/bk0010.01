@@ -69,6 +69,8 @@ kbd { font: inherit; color: var(--y); }
         <button data-v='"sleep"' data-en="asleep">спят</button><button data-v='"walk"' data-en="walk">ходят</button><button data-v='"smart"' data-en="smart">хитрые</button></div></div>
       <div class="opt"><span data-en="Speed">Скорость</span><div class="row" data-opt="speed">
         <button data-v="4" data-en="slow">медленно</button><button data-v="3" data-en="steady">шагом</button><button data-v="2" data-en="fast">быстро</button><button data-v="1" data-en="very fast">очень быстро</button></div></div>
+      <div class="opt"><span data-en="HD picture">Картинка HD</span><div class="row" data-opt="skin">
+        <button data-v='"garden"' data-en="garden">сад</button><button data-v='"robot"' data-en="robots">роботы</button></div></div>
       <div id="packs" style="display:contents"></div>
       <button id="closeLevels" data-en="Back">Назад</button>
     </div>
@@ -112,7 +114,7 @@ Touch.setup({ ar: 1.484, layouts: {
     buttons: [[{ label: '◀ огонь', en: '◀ fire', code: 'KeyZ', cls: 'big' }, { label: 'огонь ▶', en: 'fire ▶', code: 'KeyX', cls: 'big' }]] } } });
 
 // ---- сохранение ----
-const DEF = { game: 'school', level: 1, done: {}, enemies: 'sleep', speed: 4, sound: true, hint: true, hd: true };
+const DEF = { game: 'school', level: 1, done: {}, enemies: 'sleep', speed: 4, sound: true, hint: true, hd: true, skin: 'garden' };
 let save = { ...DEF };
 try {
   const old = JSON.parse(localStorage.getItem('klad') || '{}');
@@ -243,7 +245,7 @@ function drawHD(t) {
   const w = Math.min(2048, Math.round(hdC.clientWidth * devicePixelRatio)), h = Math.round(w / 1.484);
   if (hdC.width !== w || hdC.height !== h) { hdC.width = w; hdC.height = h; }
   const kid = mode === 'kid', bot = mode === 'watch';
-  hd.draw(bk, t, { playing: kid || bot, id: kid ? save.game : bot ? watch.game : mode,
+  hd.draw(bk, t, { playing: kid || bot, id: kid ? save.game : bot ? watch.game : mode, skin: save.skin,
     title: kid ? `${gt(save.game)} · ${save.level}` : bot ? `${L('Бот', 'Bot')} · ${gt(watch.game)} · ${watch.level}` : '' });
 }
 function draw(t) {

@@ -18,14 +18,17 @@ const THEMES = {
   jade: { sky: [['#0b2733', '#061018'], ['#1a1f45', '#080a1a'], ['#0d3228', '#05120f'], ['#33203f', '#0f0816'], ['#123048', '#050d18']],
     hard: ['#3fb98a', '#1c7a5c', '#0b3b33'], rune: '#8df0c0', rail: ['#ff9a6a', '#d8442c', '#7a1a18'], rung: '#ffb27a', foe: ['#a8f060', '#3f9a2c', '#17431a'] },
   clay: { sky: [['#2b1f47', '#0b0818'], ['#14304a', '#060d18'], ['#3a1d33', '#12070f'], ['#1c2f3a', '#070e13'], ['#2c2438', '#0c0912']],
-    hard: ['#d9774c', '#a0432c', '#5a2019'], rune: '#ffc28a', rail: ['#9fe08a', '#3c9a52', '#174a2c'], rung: '#f0704a', foe: ['#8cc8ff', '#3560d8', '#142a6a'] }
+    hard: ['#d9774c', '#a0432c', '#5a2019'], rune: '#ffc28a', rail: ['#9fe08a', '#3c9a52', '#174a2c'], rung: '#f0704a', foe: ['#8cc8ff', '#3560d8', '#142a6a'] },
+  // скин «роботы»: машинный зал - металл, платы, светодиоды; герой - андроид, человечки - красные дроны
+  robot: { sky: [['#0a1630', '#03060f'], ['#0b2a33', '#020a0e'], ['#1a1438', '#05030f'], ['#102238', '#03070f'], ['#0e1e2c', '#02060a']],
+    hard: ['#8496b2', '#46566f', '#182030'], rune: '#5ae0ff', rail: ['#eef4ff', '#8a9cb8', '#36445e'], rung: '#ffcc33', foe: ['#ffa090', '#d6303c', '#5a0e18'] }
 };
 
 function create(canvas) {
   const ctx = canvas.getContext('2d');
   const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
   const [bgC, bg] = mk(), [stC, st] = mk();
-  let k = 0, grid = new Uint8Array(704), next = new Uint8Array(704), fresh = true, theme = THEMES.jade, clay = false, sceneKey = '', fade = 0;
+  let k = 0, grid = new Uint8Array(704), next = new Uint8Array(704), fresh = true, theme = THEMES.jade, clay = false, robot = false, sceneKey = '', fade = 0;
   let parts = [], runs = [], last = 0, lives = null, beat = 0, splashAt = 0, live = false, miss = 0, kind = '';
   const actors = [0o14420, 0o14430, 0o14440].map(a => ({ a, on: false, x: 0, y: 0, fx: 0, fy: 0, tx: 0, ty: 0, t0: 0, dur: 100, dir: 1, code: 0, walk: 0, moved: 0 }));
   const at = (g, r, c) => r < 0 || r >= ROWS || c < 0 || c >= COLS ? HARD : g[r * COLS + c];
@@ -48,7 +51,29 @@ function create(canvas) {
   }
 
   // ---------- фон пещеры ----------
+  function robotBackdrop(seed) {                          // машинный зал: сетка, стойки серверов, дорожки платы
+    const g = bg, sky = theme.sky[seed % theme.sky.length];
+    g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = grad(g, 0, 0, 0, VH, sky[0], sky[1]); g.fillRect(0, 0, VW, VH);
+    g.strokeStyle = 'rgba(80,200,255,.05)'; g.lineWidth = 1;
+    for (let x = 0; x <= VW; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, VH); g.stroke(); }
+    for (let y = 0; y <= VH; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(VW, y); g.stroke(); }
+    for (let i = 0; i < 10; i++) {
+      const x = hash(i, seed) * VW, w = 60 + hash(i, seed + 1) * 70, h = 180 + hash(i, seed + 2) * 280;
+      g.fillStyle = 'rgba(30,55,95,.32)'; g.fillRect(x, VH - h, w, h);
+      g.fillStyle = 'rgba(120,170,230,.08)'; g.fillRect(x, VH - h, w, 2);
+      for (let j = 0; j < h / 14; j++) if (hash(i * 31 + j, seed) > 0.55) { g.fillStyle = hash(j, i + seed) > 0.75 ? 'rgba(255,90,90,.4)' : 'rgba(90,255,180,.32)'; g.fillRect(x + 6 + hash(j, i) * (w - 14), VH - h + 6 + j * 14, 3, 2); }
+    }
+    g.lineWidth = 2;
+    for (let i = 0; i < 26; i++) {
+      let x = hash(i, seed + 20) * VW, y = hash(i, seed + 21) * VH;
+      g.strokeStyle = 'rgba(90,220,255,.07)'; g.beginPath(); g.moveTo(x, y);
+      for (let q = 0; q < 5; q++) { const d = hash(i * 7 + q, seed) * 4 | 0, L = 30 + hash(i, q + seed) * 90; if (d === 0) x += L; else if (d === 1) x -= L; else if (d === 2) y += L; else { x += L * 0.7; y += L * 0.7; } g.lineTo(x, y); }
+      g.stroke(); g.fillStyle = 'rgba(90,220,255,.16)'; g.beginPath(); g.arc(x, y, 3, 0, TAU); g.fill();
+    }
+    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(160,220,255,${hash(i, seed + 8) * 0.05})`; g.fillRect(hash(i, 1) * VW, hash(i, 2) * VH, 2, 2); }
+  }
   function paintBackdrop(seed) {
+    if (robot) return robotBackdrop(seed);
     const g = bg, sky = theme.sky[seed % theme.sky.length];
     g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = grad(g, 0, 0, 0, VH, sky[0], sky[1]); g.fillRect(0, 0, VW, VH);
     for (let l = 0; l < 3; l++) {                        // далёкие своды и сталактиты
@@ -78,7 +103,16 @@ function create(canvas) {
   // ---------- клетки ----------
   function stone(g, x, y, n, buried) {
     const [hi, mid, lo] = theme.hard; g.fillStyle = lo; g.fillRect(x - 0.3, y - 0.3, CW + 0.6, CH + 0.6);
-    if (clay) {                                          // терракотовая кладка
+    if (robot) {                                         // стальная панель с заклёпками
+      g.fillStyle = grad(g, x, y, x + CW * 0.3, y + CH, hi, mid, lo); rr(g, x + 0.8, y + 0.8, CW - 1.6, CH - 1.6, 2.5); g.fill();
+      line(g, 1, 'rgba(210,230,255,.28)', x + 2, y + CH - 3, x + 2, y + 2, x + CW - 3, y + 2);
+      line(g, 1, 'rgba(0,0,12,.5)', x + CW - 1.5, y + 3, x + CW - 1.5, y + CH - 1.5, x + 3, y + CH - 1.5);
+      for (const [a, b] of [[4, 4], [CW - 4, 4], [4, CH - 4], [CW - 4, CH - 4]]) { ell(g, x + a, y + b, 1.3, 1.3, '#1b2433'); ell(g, x + a - 0.3, y + b - 0.3, 0.55, 0.55, 'rgba(255,255,255,.6)'); }
+      const v = hash(n, 11);
+      if (v < 0.07) { const c = v < 0.025 ? '255,80,80' : v < 0.05 ? '80,255,160' : '90,200,255'; ell(g, x + 16, y + 12, 3, 3, '#141a24'); ell(g, x + 16, y + 12, 1.9, 1.9, `rgb(${c})`); glow(g, x + 16, y + 12, 12, c, 0.45); }
+      else if (v < 0.22) for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(0,0,12,.45)'; rr(g, x + 9, y + 7 + i * 4, 14, 1.8, 0.9); g.fill(); }
+      else if (v > 0.86) { g.globalAlpha = 0.55; line(g, 1, theme.rune, x + 6, y + 16, x + 12, y + 16, x + 15, y + 9, x + 25, y + 9); g.globalAlpha = 1; }
+    } else if (clay) {                                          // терракотовая кладка
       for (let row = 0; row < 2; row++) for (let i = -1; i < 2; i++) {
         const bx = x + i * 21 + (row ? 0 : 10.5) + 1, by = y + row * 12 + 1, x0 = Math.max(bx, x), x1 = Math.min(bx + 19, x + CW);
         if (x1 <= x0) continue;
@@ -102,7 +136,23 @@ function create(canvas) {
     }
     if (buried) { g.fillStyle = 'rgba(2,10,14,.42)'; g.fillRect(x - 0.3, y - 0.3, CW + 0.6, CH + 0.6); }
   }
+  function robotBrick(g, x, y, n) {                      // плата с микросхемами - её можно прожечь
+    g.fillStyle = '#04150f'; g.fillRect(x - 0.3, y - 0.3, CW + 0.6, CH + 0.6);
+    for (let row = 0; row < 2; row++) for (let i = -1; i < 2; i++) {
+      const bx = x + i * 16 + (row ? 8 : 0) + 0.8, by = y + row * 12 + 0.8, x0 = Math.max(bx, x), x1 = Math.min(bx + 14.4, x + CW), w = x1 - x0;
+      if (w <= 0) continue;
+      const v = hash(n * 13 + i, row + 50);
+      g.fillStyle = grad(g, 0, by, 0, by + 10.4, v < 0.5 ? '#22a070' : '#1a8e80', '#0a4636'); rr(g, x0, by, w, 10.4, 1.5); g.fill();
+      g.strokeStyle = 'rgba(170,255,215,.55)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x0 + 1.5, by + 3 + v * 4); g.lineTo(x0 + w * 0.5, by + 3 + v * 4); g.lineTo(x0 + w * 0.5 + 2, by + 8); g.stroke();
+      if (w > 9 && v > 0.4) {
+        const cx = x0 + w / 2; g.fillStyle = '#10151c'; rr(g, cx - 3, by + 2.5, 6, 5, 0.8); g.fill();
+        g.fillStyle = 'rgba(255,220,120,.85)'; for (let j = 0; j < 3; j++) { g.fillRect(cx - 3.8, by + 3 + j * 1.6, 0.8, 0.7); g.fillRect(cx + 3, by + 3 + j * 1.6, 0.8, 0.7); }
+      }
+      g.fillStyle = 'rgba(220,255,240,.3)'; g.fillRect(x0 + 1, by + 0.6, Math.max(0, w - 2), 0.8);
+    }
+  }
   function brick(g, x, y, n) {                           // мшистый кирпич, его можно прожечь
+    if (robot) return robotBrick(g, x, y, n);
     g.fillStyle = '#1a3314'; g.fillRect(x - 0.3, y - 0.3, CW + 0.6, CH + 0.6);
     for (let row = 0; row < 3; row++) for (let i = -1; i < 3; i++) {
       const bx = x + i * 16 + (row & 1 ? 8 : 0) + 0.8, by = y + row * 8 + 0.8, x0 = Math.max(bx, x), x1 = Math.min(bx + 14.4, x + CW);
@@ -143,6 +193,14 @@ function create(canvas) {
   }
   function bridge(g, x, y, r, c, map) {
     const L = at(map, r, c - 1) === 7, R = at(map, r, c + 1) === 7, wood = clay ? ['#f08a5a', '#8c3424'] : ['#f0a05c', '#8a3f22'];
+    if (robot) {                                         // решётчатый мостик
+      g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(x, y + 7, CW, 2);
+      g.fillStyle = grad(g, 0, y + 1, 0, y + 7, '#c4d2e8', '#4a5a78'); g.fillRect(x - 0.3, y + 1, CW + 0.6, 5.5);
+      g.fillStyle = 'rgba(8,16,32,.75)'; for (let i = 0; i < 6; i++) g.fillRect(x + 1.5 + i * 5.2, y + 2.4, 3, 3);
+      g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(x, y + 1.2, CW, 0.8);
+      if (!L) { g.fillStyle = '#ffcc33'; g.fillRect(x, y + 1, 2, 5.5); } if (!R) { g.fillStyle = '#ffcc33'; g.fillRect(x + CW - 2, y + 1, 2, 5.5); }
+      return;
+    }
     for (let i = 0; i < 4; i++) {
       const px = x + i * 8 + 0.6, dy = hash(c * 4 + i, r) * 0.9;
       g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(px, y + 6 + dy, 6.8, 2);
@@ -155,7 +213,14 @@ function create(canvas) {
   }
   function treasure(g, x, y) {                           // клад, ключ и жизнь выглядят одинаково
     ell(g, x + 16, y + 23, 13, 2.2, 'rgba(0,0,0,.45)');
-    if (clay) {                                          // эмалевый горшок с крышкой
+    if (robot) {                                         // светящийся процессор
+      g.fillStyle = '#c8d0dc'; for (let i = 0; i < 4; i++) { g.fillRect(x + 9.6 + i * 3.8, y + 6.8, 1.6, 3); g.fillRect(x + 9.6 + i * 3.8, y + 20.4, 1.6, 2.6); }
+      for (let i = 0; i < 3; i++) { g.fillRect(x + 5.5, y + 11.4 + i * 3.4, 3.2, 1.6); g.fillRect(x + 23.3, y + 11.4 + i * 3.4, 3.2, 1.6); }
+      g.fillStyle = grad(g, x + 8, y + 9, x + 24, y + 21, '#465468', '#151b26'); rr(g, x + 8.5, y + 9.4, 15, 11.4, 1.8); g.fill();
+      g.fillStyle = grad(g, 0, y + 11.6, 0, y + 18.6, '#fff6b0', '#ffb020'); rr(g, x + 12, y + 11.8, 8, 6.8, 1); g.fill();
+      line(g, 0.7, 'rgba(120,60,0,.6)', x + 13.5, y + 15.2, x + 18.5, y + 15.2); line(g, 0.7, 'rgba(120,60,0,.6)', x + 16, y + 12.6, x + 16, y + 17.8);
+      g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x + 9.6, y + 10.2, 12.8, 0.8);
+    } else if (clay) {                                          // эмалевый горшок с крышкой
       g.fillStyle = grad(g, x + 6, 0, x + 26, 0, '#5a2a9a', '#c08cff', '#7a44c8', '#371468'); g.beginPath(); g.moveTo(x + 7, y + 13); g.bezierCurveTo(x + 4, y + 20, x + 9, y + 23, x + 11, y + 23); g.lineTo(x + 21, y + 23); g.bezierCurveTo(x + 23, y + 23, x + 28, y + 20, x + 25, y + 13); g.fill();
       for (let i = 0; i < 4; i++) { g.fillStyle = i & 1 ? '#ff6a5a' : '#ffd860'; g.beginPath(); g.moveTo(x + 9 + i * 4.2, y + 17); g.lineTo(x + 11 + i * 4.2, y + 14.8); g.lineTo(x + 13 + i * 4.2, y + 17); g.lineTo(x + 11 + i * 4.2, y + 19.2); g.fill(); }
       g.fillStyle = grad(g, 0, y + 6, 0, y + 13, '#9cf08a', '#2c8a48'); g.beginPath(); g.moveTo(x + 4, y + 13); g.quadraticCurveTo(x + 16, y + 1, x + 28, y + 13); g.closePath(); g.fill();
@@ -170,7 +235,13 @@ function create(canvas) {
     }
   }
   function door(g, x, y, open) {
-    if (clay) {
+    if (robot) {                                         // силовое поле между двумя стойками
+      const c = open ? ['#ffb0a0', '#c02040'] : ['#d8f6ff', '#3aa0ff'];
+      g.fillStyle = grad(g, x, 0, x + 5, 0, '#6a7a96', '#2a3446'); g.fillRect(x + 1, y - 0.3, 4, CH + 0.6); g.fillStyle = grad(g, x + 27, 0, x + 31, 0, '#6a7a96', '#2a3446'); g.fillRect(x + 27, y - 0.3, 4, CH + 0.6);
+      g.globalAlpha = open ? 0.3 : 0.78; g.fillStyle = grad(g, x + 5, 0, x + 27, 0, c[1], c[0], c[1]); g.fillRect(x + 5, y, 22, CH); g.globalAlpha = 1;
+      if (!open) for (let i = 0; i < 4; i++) line(g, 0.8, 'rgba(255,255,255,.75)', x + 6, y + 3 + i * 6, x + 26, y + 3 + i * 6);
+      for (const q of [3, 29]) ell(g, x + q, y + 4, 1.1, 1.1, open ? '#ff5040' : '#5ae0ff');
+    } else if (clay) {
       g.fillStyle = grad(g, 0, y, 0, y + CH, '#ff8a5c', '#8a2c1e'); g.beginPath(); g.roundRect(x + 2, y + 0.5, 28, 23.5, [12, 12, 0, 0]); g.fill();
       g.fillStyle = open ? '#16060a' : grad(g, x + 6, 0, x + 26, 0, '#2448c8', '#5f9cff', '#2448c8'); g.beginPath(); g.roundRect(x + 5.5, y + 4, 21, 20, [9, 9, 0, 0]); g.fill();
       if (!open) { for (const q of [12, 19]) line(g, 0.9, 'rgba(0,10,60,.5)', x + q, y + 5, x + q, y + 24); line(g, 1.6, '#c8d8ff', x + 6, y + 10, x + 26, y + 10); line(g, 1.6, '#c8d8ff', x + 6, y + 20, x + 26, y + 20); }
@@ -191,6 +262,20 @@ function create(canvas) {
   }
   function overgrow(g, x, y, r, c, map, t) {             // мох сверху, лианы снизу, тени
     const n = r * 32 + c, up = at(map, r - 1, c), dn = at(map, r + 1, c);
+    if (robot) {                                         // светлая кромка, полосы опасности, лампы, свисающие кабели
+      if (r > 0 && !solid(up) && !wet(up)) {
+        g.fillStyle = isBrick(t) ? 'rgba(150,255,210,.55)' : 'rgba(205,228,255,.6)'; g.fillRect(x - 0.3, y - 0.6, CW + 0.6, 1.6);
+        const f = hash(n, 99);
+        if (f < 0.07 && up === 0 && !isBrick(t)) for (let i = 0; i < 5; i++) { g.fillStyle = i & 1 ? '#1a1a1a' : '#ffcc33'; g.beginPath(); g.moveTo(x + i * 7, y + 1); g.lineTo(x + i * 7 + 4, y + 1); g.lineTo(x + i * 7 + 1.5, y + 3.6); g.lineTo(x + i * 7 - 2.5, y + 3.6); g.fill(); }
+        else if (f > 0.95 && up === 0) { g.fillStyle = '#2a3446'; g.fillRect(x + 21, y - 2, 6, 2); ell(g, x + 24, y - 3, 2.2, 1.6, '#ff4a4a'); glow(g, x + 24, y - 3, 12, '255,70,70', 0.5); }
+      }
+      if (r < ROWS - 1 && !solid(dn) && !wet(dn)) {
+        g.fillStyle = grad(g, 0, y + CH, 0, y + CH + 9, 'rgba(0,0,0,.45)', 'rgba(0,0,0,0)'); g.fillRect(x, y + CH, CW, 9);
+        const v = hash(n, 120);
+        if (v < 0.15 && dn === 0) { const a = x + 3 + hash(n, 121) * 8, b = a + 10 + hash(n, 122) * 12; g.strokeStyle = v < 0.07 ? '#ff7a3a' : '#3a8aff'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(a, y + CH); g.quadraticCurveTo((a + b) / 2, y + CH + 8 + hash(n, 123) * 9, b, y + CH); g.stroke(); }
+      }
+      return;
+    }
     if (r > 0 && !solid(up) && !wet(up)) {
       const soft = isBrick(t) ? ['#d8f070', '#7cc040'] : clay ? ['#9ee07c', '#3c9048'] : ['#9cf5b0', '#2ea870'];
       g.fillStyle = grad(g, 0, y - 1.5, 0, y + 5, ...soft); g.beginPath(); g.moveTo(x - 0.3, y + 2.6);
@@ -244,7 +329,7 @@ function create(canvas) {
     if (chest(a)) { burst(x, y, 34, ['#fff2a0', '#ffc83c', '#ff9a3c', '#ffffff'], { up: true, v: 110, s: 2.2 }); if (a === 5) burst(x, y, 7, ['#ff5a78'], { up: true, v: 55, g: -20, life: 1.5, s: 4, shape: 'heart' }); }
     else if (a === 10 && b !== 10) burst(x, y, 40, ['#d8f0ff', '#5aa0ff', '#2c5cff'], { v: 100, s: 2.6 });
     else if (b === 15) burst(x, y, 30, ['#ff5040', '#ffb080'], { v: 90 });
-    else if (isBrick(a) && (b === 0 || (b >= 17 && b <= 20))) burst(x, y, 12, ['#a5d94e', '#5d9a2c', '#ffc050', '#ffe9a0'], { v: 75, s: 2 });
+    else if (isBrick(a) && (b === 0 || (b >= 17 && b <= 20))) burst(x, y, 12, robot ? ['#70ffc0', '#22a070', '#ffd060', '#ffffff'] : ['#a5d94e', '#5d9a2c', '#ffc050', '#ffe9a0'], { v: 75, s: 2 });
     else if (b >= 21 && b <= 23) burst(x, y, 6, ['#a0ff90'], { v: 22, g: -25, s: 1.6 });
   }
   function drawParts(g, dt) {
@@ -280,7 +365,7 @@ function create(canvas) {
       for (let i = 0; i < (x1 - x0) / 32; i++) { const bx = x0 + i * 32 + 6 + Math.sin(s * 0.9 + i * 2.3 + q.r) * 6, by = y + 13 + Math.sin(s * 1.2 + i * 1.7 + q.r * 2) * 4; g.beginPath(); g.moveTo(bx, by); g.quadraticCurveTo(bx + 7, by - 2.5, bx + 14, by); g.stroke(); }
       if (q.top) { g.strokeStyle = 'rgba(225,250,255,.9)'; g.lineWidth = 1.7; g.beginPath(); for (let x = x0; x <= x1; x += 8) x === x0 ? g.moveTo(x, wave(x)) : g.lineTo(x, wave(x)); g.stroke(); }
       const len = x1 - x0;                                // рыбки в длинных водоёмах
-      if (len >= 128 && (q.top || hash(q.r, q.c) > 0.45)) {
+      if (!robot && len >= 128 && (q.top || hash(q.r, q.c) > 0.45)) {
         const u = (s * (14 + hash(q.r, 4) * 14) + hash(q.r, q.c) * 900) % (2 * (len - 24)), back = u > len - 24, fx = x0 + 12 + (back ? 2 * (len - 24) - u : u), fy = y + 16 + Math.sin(s * 2 + q.r) * 2.5, d = back ? -1 : 1, col = hash(q.c, q.r) > 0.5 ? '#ffb347' : '#ff7d9c';
         ell(g, fx, fy, 4.6, 2.5, col); g.beginPath(); g.moveTo(fx - d * 3.5, fy); g.lineTo(fx - d * 8, fy - 2.6 + Math.sin(s * 12)); g.lineTo(fx - d * 8, fy + 2.6 + Math.sin(s * 12)); g.fill(); ell(g, fx + d * 2.5, fy - 0.6, 0.8, 0.8, '#102');
       }
@@ -297,8 +382,68 @@ function create(canvas) {
     const moving = t - m.moved < 260;
     return { climb: here === 8 && (m.code === 4 || m.code === 6 || m.code === 8 || !solid(at(map, r + 1, c))), fall: (m.code === 8 || m.code === 6) && moving && here !== 8, moving };
   }
+  function android(g, m, p, t, fire, bob) {               // герой-андроид: белый корпус, визор, антенна
+    const s = Math.sin(m.walk), W = '#f2f6fc', G = '#a8b4c8', D = '#46526a', O = '#ff8a2a', C = '#5ae0ff';
+    if (!p.climb && !p.fall) ell(g, m.x, m.y - 0.4, 10, 2, 'rgba(0,0,0,.4)');
+    g.save(); g.translate(m.x, m.y - 0.5 - bob); g.scale(SC, SC); outline(g);
+    const lamp = t % 1200 < 600 ? O : '#ffd8b0';
+    if (p.climb) {                                       // со спины
+      const q = s * 2.6;
+      limb(g, 3, D, -2.5, -7, -3.5, -4 - q, -3, -1 - q); limb(g, 3, D, 2.5, -7, 3.5, -4 + q, 3, -1 + q);
+      limb(g, 2.6, G, -4, -12, -7, -14 + q, -6.5, -18 + q); limb(g, 2.6, G, 4, -12, 7, -14 - q, 6.5, -18 - q);
+      ell(g, -6.5, -18.5 + q, 1.7, 1.7, D); ell(g, 6.5, -18.5 - q, 1.7, 1.7, D);
+      g.fillStyle = grad(g, 0, -14, 0, -5, W, G); rr(g, -5, -14.5, 10, 9.5, 2.5); g.fill();
+      g.fillStyle = D; rr(g, -3.4, -13, 6.8, 6, 1.2); g.fill(); ell(g, 0, -10, 1.2, 1.2, O);
+      g.fillStyle = grad(g, 0, -24, 0, -15, W, G); rr(g, -5.6, -24, 11.2, 9, 3.2); g.fill();
+      line(g, 1, D, 0, -24, 0, -28); ell(g, 0, -28.5, 1.5, 1.5, lamp);
+      g.restore(); return;
+    }
+    g.scale(m.dir, 1);
+    const legs = p.moving && !p.fall ? s * 4.4 : 0;
+    limb(g, 3.2, D, -1.5, -7, -1.5 - legs * 0.6, -4, (p.fall ? -4 : -1.8) - legs, -1.6); g.fillStyle = D; rr(g, (p.fall ? -6 : -3.8) - legs, -2.6, 5, 2.6, 1); g.fill();
+    if (!fire && !p.fall) limb(g, 2.6, D, -1, -12, -2 + legs * 0.5, -9, -2.6 + legs * 0.8, -7.4);
+    g.fillStyle = grad(g, -4, -14, 4, -5, W, G); rr(g, -4.6, -14.5, 9.2, 9.5, 2.6); g.fill();
+    g.fillStyle = D; rr(g, -3, -12.6, 6, 3.6, 1); g.fill(); ell(g, 1.3, -10.8, 1.1, 1.1, O); ell(g, -1.3, -10.8, 0.8, 0.8, C);
+    g.fillStyle = O; g.fillRect(-4.6, -7.6, 9.2, 1.5); rr(g, -4.9, -14.6, 3.4, 2.6, 1); g.fill();
+    limb(g, 3.2, G, 1.5, -7, 1.5 + legs * 0.6 + 0.8, -4, (p.fall ? 4 : 1.8) + legs, -1.6); g.fillStyle = D; rr(g, (p.fall ? 2.2 : 0) + legs, -2.6, 5.2, 2.6, 1); g.fill();
+    g.fillStyle = D; g.fillRect(-1.2, -16, 2.4, 2);
+    g.fillStyle = grad(g, 0, -25, 0, -16, W, G); rr(g, -5.2, -24.5, 11, 9, 3.2); g.fill();
+    g.fillStyle = '#0d1420'; rr(g, -1, -22.6, 6.6, 4.6, 2); g.fill();             // визор
+    if (t % 3400 < 110) line(g, 0.8, C, 0.8, -20.3, 4.8, -20.3); else { ell(g, 1.7, -20.3, 1, 1.3, C); ell(g, 4.1, -20.3, 0.9, 1.2, C); ell(g, 1.9, -20.8, 0.35, 0.4, '#fff'); }
+    ell(g, -5.3, -20, 1.4, 2.1, D);
+    line(g, 1, D, -1.6, -24.5, -2.6, -28.2); ell(g, -2.7, -28.8, 1.5, 1.5, lamp);
+    if (fire) { limb(g, 2.8, G, 0, -12, 4, -11, 7.5, -11.2); g.fillStyle = D; rr(g, 6.5, -13, 6.5, 3, 1); g.fill(); ell(g, 13, -11.5, 1.5, 1.5, C); }
+    else if (p.fall) { limb(g, 2.8, G, -1, -12, -5, -16, -6, -20); limb(g, 2.8, G, 1, -12, 6, -15, 7.5, -19); }
+    else limb(g, 2.8, G, 0, -12, 1 - legs * 0.5, -9, 2.6 - legs * 0.8, -7.4);
+    g.restore();
+  }
+  function drone(g, m, p, t, target, n) {                // человечек-дрон: красный корпус, один глаз, клешни
+    const s = Math.sin(m.walk), [hi, mid, lo] = theme.foe, sq = p.moving ? Math.abs(s) * 1.2 : Math.sin(t / 300 + n) * 0.6;
+    if (!p.climb && !p.fall) ell(g, m.x, m.y - 0.4, 10, 2, 'rgba(0,0,0,.45)');
+    g.save(); g.translate(m.x, m.y - 0.5); g.scale(SC, SC); outline(g);
+    const l = p.moving ? s * 3.4 : 0;
+    limb(g, 3, '#3a1016', -3, -6, -4, -3, -3.6 + l, -1.4); limb(g, 3, '#3a1016', 3, -6, 4, -3, 3.6 - l, -1.4);
+    g.fillStyle = '#2a0a10'; rr(g, -6 + l, -2.4, 4.6, 2.4, 1); g.fill(); rr(g, 1.4 - l, -2.4, 4.6, 2.4, 1); g.fill();
+    for (const q of [-1, 1]) {
+      const ey = -12 - (p.climb ? 5 - q * s * 3 : q * s * 2);
+      limb(g, 2.4, lo, q * 6.5, -10, q * 9.6, -9 + q * s * 2, q * 9.8, ey);
+      line(g, 1.2, '#c8ccd4', q * 9.8, ey, q * 11.4, ey - 1.6); line(g, 1.2, '#c8ccd4', q * 9.8, ey, q * 8.4, ey - 1.8);
+    }
+    const f = g.createRadialGradient(-2, -15 + sq, 1, 0, -11, 11); f.addColorStop(0, hi); f.addColorStop(0.55, mid); f.addColorStop(1, lo);
+    g.fillStyle = f; rr(g, -7.6, -16.5 + sq, 15.2, 11.6 - sq * 0.5, 4); g.fill();
+    g.beginPath(); g.arc(0, -16.3 + sq, 6.6, Math.PI, 0); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.25)'; rr(g, -5.6, -15.4 + sq, 11.2, 1, 0.5); g.fill();
+    g.fillStyle = 'rgba(30,0,6,.55)'; for (const q of [-2.6, 0, 2.6]) g.fillRect(q - 0.6, -9.6 + sq / 2, 1.2, 2.6);    // решётка
+    for (const q of [-1, 1]) { line(g, 1, lo, q * 3, -22 + sq, q * 5, -26 + sq); ell(g, q * 5.1, -26.4 + sq, 1.2, 1.2, (t + n * 400) % 900 < 450 ? '#ffe080' : '#ff6040'); }
+    const a = Math.atan2(target.y - m.y, target.x - m.x), ex = Math.cos(a) * 1.6, ey = Math.sin(a) * 1.1, blink = (t + n * 900) % 2900 < 100;
+    ell(g, 0, -16.2 + sq, 3.6, 3.4, '#1a0608');
+    if (blink) line(g, 1, '#ff4030', -2.4, -16.2 + sq, 2.4, -16.2 + sq);
+    else { ell(g, ex, -16.2 + sq + ey, 2, 2, '#ff3828'); ell(g, ex - 0.6, -16.9 + sq + ey, 0.6, 0.6, '#fff'); }
+    g.restore();
+  }
   function hero(g, m, map, t, fire) {
     const p = pose(m, map, t), s = Math.sin(m.walk), s2 = Math.cos(m.walk), bob = p.moving && !p.climb && !p.fall ? Math.abs(s2) * 1.3 : Math.sin(t / 420) * 0.4;
+    if (robot) return android(g, m, p, t, fire, bob);
     const skin = '#ffd2a8', red = '#f0382c', dark = '#a81c20', boot = '#5a3420', d = m.dir;
     if (!p.climb && !p.fall) ell(g, m.x, m.y - 0.4, 10, 2, 'rgba(0,0,0,.4)');
     g.save(); g.translate(m.x, m.y - 0.5 - bob); g.scale(SC, SC); outline(g);
@@ -334,6 +479,7 @@ function create(canvas) {
   }
   function foe(g, m, map, t, target, n) {
     const p = pose(m, map, t), s = Math.sin(m.walk), [hi, mid, lo] = theme.foe, sq = p.moving ? Math.abs(s) * 1.2 : Math.sin(t / 300 + n) * 0.6;
+    if (robot) return drone(g, m, p, t, target, n);
     if (!p.climb && !p.fall) ell(g, m.x, m.y - 0.4, 10, 2, 'rgba(0,0,0,.45)');
     g.save(); g.translate(m.x, m.y - 0.5); g.scale(SC, SC); outline(g);
     const l = p.moving ? s * 3.4 : 0; limb(g, 3, lo, -3, -6, -3.6, -3, -3.4 + l, -1.2); limb(g, 3, lo, 3, -6, 3.6, -3, 3.4 - l, -1.2);
@@ -403,12 +549,13 @@ function create(canvas) {
     const rec = bk.mem[0o17430] | bk.mem[0o17431] << 8;
     // Тема - по самому рисунку игры: в «Кладе-2» и «Кладе-3» у выхода есть своя картинка.
     let isClay = false; for (let i = 0; i < 16; i++) if (bk.mem[FONT + 2 * 16 + i]) isClay = true;
-    const key = [what, info.id || '', rec, isClay].join(), resized = k1 !== k || stC.width !== W || stC.height !== H;
+    const isRobot = info.skin === 'robot';
+    const key = [what, info.id || '', rec, isClay, isRobot].join(), resized = k1 !== k || stC.width !== W || stC.height !== H;
     const snap = key !== sceneKey || !live;
     if (snap || resized) {
-      k = k1; clay = isClay; theme = clay ? THEMES.clay : THEMES.jade; sceneKey = key; live = true;
+      k = k1; clay = isClay; robot = isRobot; theme = robot ? THEMES.robot : clay ? THEMES.clay : THEMES.jade; sceneKey = key; live = true;
       for (const c of [bgC, stC]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-      grid.set(next); paintBackdrop(Math.max(0, Math.round((rec - 0o10404) / 20)) + (clay ? 2 : 0));
+      grid.set(next); paintBackdrop(Math.max(0, Math.round((rec - 0o10404) / 20)) + (clay && !robot ? 2 : 0));
       st.setTransform(1, 0, 0, 1, 0, 0); st.drawImage(bgC, 0, 0); paintRegion(grid, 0, 0, ROWS - 1, COLS - 1); findRuns(grid);
       if (snap) { parts = []; fade = 1; lives = null; }
     } else {
@@ -424,15 +571,15 @@ function create(canvas) {
 
     for (let i = 0; i < 26; i++) {                       // светлячки
       const x = (hash(i, 7) * VW + Math.sin(s * 0.3 + i) * 50 + s * 5) % VW, y = Y0 + 20 + hash(i, 8) * 480 + Math.sin(s * 0.5 + i * 2) * 22;
-      if (!solid(at(grid, Math.floor((y - Y0) / CH), Math.floor(x / CW)))) glow(g, x, y, 7, clay ? '255,190,110' : '170,255,150', 0.3 + 0.3 * Math.sin(s * 2 + i * 1.7));
+      if (!solid(at(grid, Math.floor((y - Y0) / CH), Math.floor(x / CW)))) glow(g, x, y, robot ? 5 : 7, robot ? '90,220,255' : clay ? '255,190,110' : '170,255,150', 0.3 + 0.3 * Math.sin(s * 2 + i * 1.7));
     }
     for (let i = 0; i < 704; i++) {                      // живые мелочи
       const v = grid[i], x = (i & 31) * CW, y = Y0 + (i >> 5) * CH;
       if (chest(v)) {
         glow(g, x + 16, y + 15, 26, '255,190,70', 0.17 + 0.06 * Math.sin(s * 2 + i));
         const u = (s * 0.5 + hash(i, 60)) % 1; if (u < 0.14) { const z = Math.sin(u / 0.14 * Math.PI) * 4.5, px = x + 9 + hash(i, 61) * 14, py = y + 10; line(g, 1, '#fff', px - z, py, px + z, py); line(g, 1, '#fff', px, py - z, px, py + z); }
-      } else if (v === 9 || v === 10) glow(g, x + (clay ? 16 : 7), y + 12, 30, '80,150,255', 0.42 + 0.14 * Math.sin(s * 2.6));
-      else if (v === 15) glow(g, x + (clay ? 16 : 7), y + 12, 30, '255,60,50', 0.5 + 0.3 * Math.sin(s * 9));
+      } else if (v === 9 || v === 10) glow(g, x + (clay || robot ? 16 : 7), y + 12, 30, '80,150,255', 0.42 + 0.14 * Math.sin(s * 2.6));
+      else if (v === 15) glow(g, x + (clay || robot ? 16 : 7), y + 12, 30, '255,60,50', 0.5 + 0.3 * Math.sin(s * 9));
       else if (v === 16) {                               // найденный ключ
         const ky = y + 12 + Math.sin(s * 3) * 1.8; glow(g, x + 16, ky, 32, '255,215,90', 0.75);
         g.save(); g.translate(x + 16, ky); g.rotate(-0.5); g.strokeStyle = grad(g, 0, -5, 0, 5, '#fff3a8', '#f0a820'); g.lineWidth = 2.6; g.beginPath(); g.arc(6, 0, 3.8, 0, TAU); g.moveTo(2.2, 0); g.lineTo(-9, 0); g.moveTo(-8, 0); g.lineTo(-8, 4.4); g.moveTo(-4.4, 0); g.lineTo(-4.4, 3.6); g.stroke(); g.restore();
@@ -446,12 +593,12 @@ function create(canvas) {
       if (wet(at(grid, hr, hc)) && t - splashAt > 900) { splashAt = t; burst(me.x, Y0 + hr * CH + 4, 46, ['#d0f4ff', '#7cc8ff', '#ffffff'], { up: true, v: 130, g: 260, w: 20 }); }
       const L = bk.mem[LIVES] | bk.mem[LIVES + 1] << 8; lives = L;
       const fire = bk.keyDown && (bk.keyCode === 0o16 || bk.keyCode === 0o17); if (fire) h.dir = bk.keyCode === 0o16 ? -1 : 1;
-      glow(g, h.x, h.y - 12, 120, '255,200,130', 0.3); glow(g, h.x + h.dir * 34, h.y - 14, 62, '255,235,180', 0.22);
-      foes.forEach((m, i) => { const j = track(bk, m, t, snap); if (j) burst(m.x, m.y - 10, 18, [theme.foe[0], '#ffffff'], { v: 50, g: 0 }); if (m.on) { glow(g, m.x, m.y - 12, 46, clay ? '90,140,255' : '140,255,90', 0.22); foe(g, m, grid, t, h, i); } });
+      glow(g, h.x, h.y - 12, 120, robot ? '140,200,255' : '255,200,130', 0.3); glow(g, h.x + h.dir * 34, h.y - 14, 62, robot ? '170,230,255' : '255,235,180', 0.22);
+      foes.forEach((m, i) => { const j = track(bk, m, t, snap); if (j) burst(m.x, m.y - 10, 18, [theme.foe[0], '#ffffff'], { v: 50, g: 0 }); if (m.on) { glow(g, m.x, m.y - 12, 46, robot ? '255,70,60' : clay ? '90,140,255' : '140,255,90', 0.22); foe(g, m, grid, t, h, i); } });
       hero(g, h, grid, t, fire);
       if (fire) {
         const x0 = h.x + h.dir * 13 * SC, y0 = h.y - 12.2 * SC, len = 22 + Math.random() * 5; g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-        line(g, 6, 'rgba(255,140,40,.45)', x0, y0, x0 + h.dir * len, y0); line(g, 2.2, '#fff4c0', x0, y0, x0 + h.dir * len, y0); g.restore(); glow(g, x0 + h.dir * len, y0, 22, '255,180,70', 0.8);
+        line(g, 6, robot ? 'rgba(60,200,255,.45)' : 'rgba(255,140,40,.45)', x0, y0, x0 + h.dir * len, y0); line(g, 2.2, robot ? '#d8f8ff' : '#fff4c0', x0, y0, x0 + h.dir * len, y0); g.restore(); glow(g, x0 + h.dir * len, y0, 22, robot ? '80,200,255' : '255,180,70', 0.8);
         if (Math.random() < 0.5) burst(x0 + h.dir * len, y0, 1, ['#ffe090', '#ff9a3c'], { v: 50, life: 0.35, s: 1.4 });
       }
     } else { // подписи заставки
