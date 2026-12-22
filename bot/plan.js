@@ -39,4 +39,15 @@ function save(file, core, acts, recs, extra = {}) {
   fs.writeFileSync(file, JSON.stringify(rec) + '\n');
   return rec;
 }
-module.exports = { KEYS, toArr, toObj, ticks, isShot, fromRecords, save };
+// Подсказка: план из data/plans (любой режим человечков) -> действия. Такты не переносятся: со ходящими
+// человечками цикл игры крутится иначе, и те же такты удержания дают другие шаги; действие «держать, пока
+// не сменится клетка» от скорости цикла не зависит. null - план не из действий ядра.
+function guideActs(rec) {
+  const recs = toObj(rec.plan);
+  const core = require('./core.js').make({ game: rec.game, level: rec.level, walk: rec.enemies === 'walk', all: !!rec.all, lead: recs[0].wait });
+  return rec.acts || fromRecords(core, recs);
+}
+// вступление для поиска с подсказкой: тот же режим человечков - как в подсказке (иначе человечки к первому шагу
+// окажутся в другом месте), другой режим - null (вступление ядра по умолчанию)
+const guideLead = (rec, walk) => (rec.enemies === 'walk') === !!walk ? toObj(rec.plan)[0].wait : null;
+module.exports = { KEYS, toArr, toObj, ticks, isShot, fromRecords, save, guideActs, guideLead };

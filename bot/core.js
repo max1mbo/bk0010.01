@@ -5,6 +5,7 @@
 //   'wait'                      - постоять 0,25 с;  ['w', n] - постоять ровно n тактов страницы
 //   'lat' 'rus'                 - огонь вправо / влево, пока кирпич не прогорит
 //   ['fs', ход, огонь, ряд]     - шаг в пустоту и огонь, когда герой в падении войдёт в ряд: висит, пока жжёт
+//   ['rec', клавиша, держать, ждать] - запись чужого плана как есть (подсказка поиску)
 // Исполнение даёт записи плана [клавиша, держать, ждать] в тактах по 30000 - их проигрывает «Смотреть».
 // Снимок - только младшие 16 КБ памяти (игра и её данные), экран и ПЗУ не нужны.
 'use strict';
@@ -70,6 +71,7 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
     if (typeof a === 'string') { const m = Bot.act(b, a, 1, needAll); return m && [m]; }
     if (a[0] === 'w') { for (let i = 0; i < a[1]; i++) b.run(R.CHUNK); return [{ key: null, hold: 0, wait: a[1] }]; }
     if (a[0] === 'fs') return fallShot(a[1], a[2], a[3]);
+    if (a[0] === 'rec') { const m = { key: a[1], hold: a[2], wait: a[3] }; Bot.replay(b, [m]); return [m]; }
     throw new Error('действие ' + JSON.stringify(a));
   }
 
@@ -86,16 +88,51 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
     }
     return p;
   }
+  // «Все клады»: 40 за клад + путь до лучшего клада, после которого можно выбраться: клад берут на лету в колодце,
+  // а падение может кончиться ямой у запертой двери (клад-1, 16: (14,10) над ямой (18,10), ключ (3,8) не взят).
+  // Такой клад засчитывается только через ключ: путь к ключу, от него к кладу, а дверь тогда открыта.
+  const outMemo = new Map();
+  function out(cell, g, open) {
+    const L = cell[g] & R.BIT.FLOOR && !(cell[g] & R.BIT.THROUGH) ? g : R.land(cell, g);
+    if (L < 0) return false;
+    const k = L + ':' + open + ':' + holes();
+    let v = outMemo.get(k);
+    if (v === undefined) {
+      const e = R.dig(cell, L, open, true, EXITS);
+      v = EXITS.some(x => e[x] < R.FAR);
+      if (outMemo.size > 50000) outMemo.clear();
+      outMemo.set(k, v);
+    }
+    return v;
+  }
   function allEst() {
     const cell = R.cells(b), here = R.heroAt(b), items = ITEMS.flatMap(t => of(b, t)), keys = of(b, R.TYPE.key), goals = items.length ? items : EXITS;
     const near = (d, l) => l.reduce((m, i) => Math.min(m, d[i]), R.FAR);
     const d0 = R.dig(cell, here, !keys.length, true, keys.concat(goals));
-    let d = near(d0, goals);
-    for (const k of keys) if (d0[k] < R.FAR) d = Math.min(d, d0[k] + near(R.dig(cell, k, true, true, goals), goals));
-    return items.length * 40 + (d >= R.FAR ? 500 : d);
+    const viaKey = keys.filter(k => d0[k] < R.FAR).map(k => [d0[k], R.dig(cell, k, true, true, goals)]);
+    if (!items.length) {
+      let d = near(d0, EXITS);
+      for (const [dk, dd] of viaKey) d = Math.min(d, dk + near(dd, EXITS));
+      return d >= R.FAR ? 500 : d;
+    }
+    // прямо (двери как сейчас) и через ключ (двери открыты) - отдельно, по 3 ближайших: прямые за закрытой дверью
+    // проваливаются все, и «через ключ» не должны теряться за ними
+    const direct = [], key = [];
+    for (const g of items) {
+      if (d0[g] < R.FAR) direct.push([d0[g], g]);
+      for (const [dk, dd] of viaKey) if (dd[g] < R.FAR) key.push([dk + dd[g], g]);
+    }
+    let best = R.FAR;
+    for (const [list, open] of [[direct, !keys.length], [key, true]]) {
+      list.sort((p, q) => p[0] - q[0]);
+      for (const [d, g] of list.slice(0, 3)) if (d < best && out(cell, g, open)) { best = d; break; }
+    }
+    return items.length * 40 + (best < R.FAR ? best : 500);
   }
   const est = () => { const h = all ? allEst() : Bot.estimate(b, needAll); return needAll && left() ? h : h + race(h); };
-  const info = () => ({ hero: R.heroAt(b), foes: R.foes(b).map(e => e.at), holes: holes(), left: needAll ? left() : 0 });
+  // sig - что осталось собрать: клетки кладов и ключей (ячейка архива подцелей)
+  const sig = () => ITEMS.flatMap(t => of(b, t)).concat(['k'], of(b, R.TYPE.key)).join(',');
+  const info = () => ({ hero: R.heroAt(b), foes: R.foes(b).map(e => e.at), holes: holes(), left: needAll ? left() : 0, sig: sig() });
 
   const mine = new Set();          // ключи, уже отданные этим ядром
   // раскрыть узел: потомки { s, acts, mv, key, h, ...info } или { done, acts, mv } / { dead } / { dup }
@@ -132,7 +169,10 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
     for (const m of recs) { const n = needAll ? left(r) : 0; Bot.replay(r, [m]); if (passed(r)) return !needAll || n === 0; }
     return false;
   }
-  return { b, game, level: L, walk, all, start, root, expand, run, exec, verify, passed, left, lives0, fallingNow, lead };
+  // узел из текущего состояния машины (для подсказки): как потомок в expand
+  const node = () => ({ s: snap(), key: key(), h: est(), ...info() });
+  const dead = () => K.lives(b) < lives0 || R.foes(b).some(e => e.at === R.heroAt(b));
+  return { b, game, level: L, walk, all, start, root, expand, run, exec, verify, passed, left, lives0, fallingNow, lead, node, dead, est, reset: () => mine.clear() };
 }
 
 module.exports = { make, roms, MOVES, BASIC, LEAD };
