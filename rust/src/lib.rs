@@ -5,6 +5,11 @@
 #![allow(clippy::needless_return)]
 
 pub mod ffi;
+pub mod klad;
+pub mod bot;
+pub mod plan;
+pub mod search;
+pub mod stages;
 
 pub const CPU_HZ: u64 = 3_000_000;
 // Приблизительные добавки к времени команды за режим адресации, в тактах.
@@ -185,7 +190,7 @@ impl Bk {
         Ok(())
     }
     #[inline(always)]
-    fn rw(&mut self, a: u16) -> R<u16> {
+    pub fn rw(&mut self, a: u16) -> R<u16> {
         let a = a & 0xfffe;
         if (a as u32) < self.rom_end {
             return Ok(self.mem[a as usize] as u16 | (self.mem[a as usize + 1] as u16) << 8);
@@ -193,13 +198,13 @@ impl Bk {
         self.io_read(a)
     }
     #[inline(always)]
-    fn rb(&mut self, a: u16) -> R<u16> {
+    pub fn rb(&mut self, a: u16) -> R<u16> {
         if (a as u32) < self.rom_end { return Ok(self.mem[a as usize] as u16); }
         let w = self.io_read(a & 0xfffe)?;
         Ok(if a & 1 != 0 { w >> 8 } else { w & 255 })
     }
     #[inline(always)]
-    fn ww(&mut self, a: u16, v: u16) -> R<()> {
+    pub fn ww(&mut self, a: u16, v: u16) -> R<()> {
         let a = a & 0xfffe;
         if a < 0o100000 {
             self.mem[a as usize] = v as u8; self.mem[a as usize + 1] = (v >> 8) as u8;
@@ -209,7 +214,7 @@ impl Bk {
         self.io_write(a, v)
     }
     #[inline(always)]
-    fn wb(&mut self, a: u16, v: u16) -> R<()> {
+    pub fn wb(&mut self, a: u16, v: u16) -> R<()> {
         if a < 0o100000 { self.mem[a as usize] = v as u8; return Ok(()); }
         if (a as u32) < self.rom_end { return Err(Bus); }
         self.io_write(a & 0xfffe, if a & 1 != 0 { (v & 255) << 8 } else { v & 255 })
@@ -543,13 +548,18 @@ impl Bk {
          self.t_base, self.waiting as u64, self.rom_end as u64]
     }
     pub fn set_fields(&mut self, f: &[u64]) {
-        self.n = f[0] as u16; self.z = f[1] as u16; self.v = f[2] as u16; self.c = f[3] as u16;
-        self.pri = f[4] as u16; self.tbit = f[5] as u16; self.cycles = f[6];
-        self.key_mask = f[7] as u16; self.key_ready = f[8] as u16; self.key_code = f[9] as u16;
-        self.key_down = f[10] != 0; self.irq_key = f[11] != 0; self.scroll = f[12] as u16;
-        self.speaker = f[13] as u16; self.sys_write = f[14] as u16; self.t_limit = f[15] as u16;
-        self.t_count = f[16] as u16; self.t_csr = f[17] as u16; self.t_base = f[18];
-        self.waiting = f[19] != 0; self.rom_end = f[20] as u32;
+        for (i, &x) in f.iter().enumerate() { self.set_field(i, x); }
+    }
+    pub fn set_field(&mut self, i: usize, x: u64) {
+        match i {
+            0 => self.n = x as u16, 1 => self.z = x as u16, 2 => self.v = x as u16, 3 => self.c = x as u16,
+            4 => self.pri = x as u16, 5 => self.tbit = x as u16, 6 => self.cycles = x,
+            7 => self.key_mask = x as u16, 8 => self.key_ready = x as u16, 9 => self.key_code = x as u16,
+            10 => self.key_down = x != 0, 11 => self.irq_key = x != 0, 12 => self.scroll = x as u16,
+            13 => self.speaker = x as u16, 14 => self.sys_write = x as u16, 15 => self.t_limit = x as u16,
+            16 => self.t_count = x as u16, 17 => self.t_csr = x as u16, 18 => self.t_base = x,
+            19 => self.waiting = x != 0, _ => self.rom_end = x as u32,
+        }
     }
     /// Снимок: память 64 КБ, 8 регистров u16, FIELDS полей u64 - всё little-endian.
     pub fn from_dump(d: &[u8]) -> Bk {

@@ -48,12 +48,9 @@ pub extern "C" fn bk_regs(h: *mut Bk) -> *mut u16 { m!(h).r.as_mut_ptr() }
 #[no_mangle]
 pub extern "C" fn bk_get(h: *mut Bk, i: u32) -> f64 { m!(h).fields()[i as usize] as f64 }
 #[no_mangle]
-pub extern "C" fn bk_set(h: *mut Bk, i: u32, v: f64) {
-    let b = m!(h);
-    let mut f = b.fields();
-    f[i as usize] = v as u64;
-    b.set_fields(&f);
-}
+pub extern "C" fn bk_set(h: *mut Bk, i: u32, v: f64) { m!(h).set_field(i as usize, v as u64) }
+#[no_mangle]
+pub extern "C" fn bk_step(h: *mut Bk) { m!(h).step() }
 #[no_mangle]
 pub extern "C" fn bk_hash(h: *mut Bk) -> u32 { m!(h).hash() }
 /// # Safety
@@ -76,3 +73,12 @@ pub extern "C" fn bk_spk_at(h: *mut Bk, i: u32) -> f64 {
 }
 #[no_mangle]
 pub extern "C" fn bk_spk_clear(h: *mut Bk) { if let Some(v) = &mut m!(h).spk { v.clear() } }
+// Шина для JS (тесты читают слова игры): значение или -1 при ошибке шины.
+#[no_mangle]
+pub extern "C" fn bk_rw(h: *mut Bk, a: u32) -> i32 { m!(h).rw(a as u16).map_or(-1, |v| v as i32) }
+#[no_mangle]
+pub extern "C" fn bk_rb(h: *mut Bk, a: u32) -> i32 { m!(h).rb(a as u16).map_or(-1, |v| v as i32) }
+#[no_mangle]
+pub extern "C" fn bk_ww(h: *mut Bk, a: u32, v: u32) -> i32 { m!(h).ww(a as u16, v as u16).map_or(-1, |_| 0) }
+#[no_mangle]
+pub extern "C" fn bk_wb(h: *mut Bk, a: u32, v: u32) -> i32 { m!(h).wb(a as u16, v as u16).map_or(-1, |_| 0) }
