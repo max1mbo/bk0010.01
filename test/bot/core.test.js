@@ -165,3 +165,9 @@ test('человечек утонул - стоит в точке появлен�
   core.run(['w', 100]);
   assert.equal(core.node().gone & 1, 1, `человечек 1 в ${R.foes(core.b)[0].at}, точка появления ${R.spawn(core.b)[0]}`);
 });
+
+test('клад за кладом вне «все клады»: оценка другого масштаба - тупиков нет, отрезок раскрывает много узлов (клад-1Б, 4)', async () => {
+  const { stages } = require('../../bot/stages.js');
+  const r = await stages({ game: 'klad1b', level: 4 }, { nw: 2, sec: 4, sub: 300, starts: [], quiet: true });
+  assert.ok(r.ok || r.n > r.stages * 10, `раскрыто ${r.n} за ${r.stages} отрезков - потомки отброшены как тупик`);
+});

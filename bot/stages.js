@@ -28,7 +28,9 @@ async function stages(params, o = {}) {
   const say = s => { if (LOG) fs.writeSync(LOG, s + '\n'); if (!o.quiet) console.log(s); };
   const core = make(params), t0 = Date.now(), late = () => o.sec && Date.now() - t0 > o.sec * 1000;
   const TRAP = 500;                                  // оценка тупика: 40 за клад + TRAP
-  const trap = c => c.h >= c.left * 40 + TRAP;          // и при «всё собрано»: выход недостижим
+  // тупик - только на шкале оценки «все клады» (40 за клад + путь; 500 - не выйти); в других наборах оценка другая,
+  // и 500 там значит «модель не видит пути», а не тупик (клад-1Б 4: h=500 на старте)
+  const trap = c => core.all && c.h >= c.left * 40 + TRAP;
 
   // архив: ячейка (что осталось) -> до 3 состояний с разными клетками героя, короче путь - лучше
   const archive = new Map();
