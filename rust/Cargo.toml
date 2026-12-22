@@ -1,0 +1,15 @@
+[package]
+name = "bkcore"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Электроника БК-0010 (К1801ВМ1, PDP-11): перенос src/bk.js такт в такт"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

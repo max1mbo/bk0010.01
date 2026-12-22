@@ -1,8 +1,10 @@
 # Чужие программы: скачиваются fetch-roms.js, в репозиторий не входят
-roms/
+roms
 # Сборка содержит образы из roms/
 dist/
 .claude/
 node_modules/
 # Журналы и снимки решателя solve.js
 runs/
+# Сборка Rust
+rust/target/
