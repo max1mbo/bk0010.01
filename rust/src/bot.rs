@@ -110,7 +110,11 @@ impl Core {
     fn ty(&self, i: usize) -> u16 { klad::type_at(&self.b, i) }
     pub fn left_of(&self, b: &Bk) -> usize { self.items.iter().map(|&t| klad::count(b, t)).sum() }
     pub fn left(&self) -> usize { self.left_of(&self.b) }
-    pub fn passed_of(&self, b: &Bk) -> bool { klad::passed(b, self.p.level, self.last) }
+    /// Пройден: уровень сменился; на последнем - герой на выходе, а в klad2/klad3 ещё и кладов на карте нет
+    /// (иначе игра не засчитывает - ночью 2026-12-22 поиск принял такой финиш на klad2 20).
+    pub fn passed_of(&self, b: &Bk) -> bool {
+        klad::passed(b, self.p.level, self.last) && (klad::level_gt(b, self.p.level) || !self.need_all || klad::count(b, t::CHEST) == 0)
+    }
     pub fn passed(&self) -> bool { self.passed_of(&self.b) }
 
     // ---- действия (Bot.act, Bot.replay, fallShot) ----

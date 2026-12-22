@@ -171,35 +171,60 @@ pub fn bfs(cell: &[u16; N], from: i32) -> Vec<i32> {
     dist
 }
 
-// Расстояния в упрощённой модели с выстрелами (Bot.dig, Bot.reach): порт строка в строку.
+// Расстояния в упрощённой модели с выстрелами (Bot.dig, Bot.reach).
+// Время - в шагах. Кирпич j, простреленный из клетки пола s (k-й кирпич в ряду от s), проходим с момента
+// at + DIG*k, где at - когда герой дошёл до s. Прострел встроен в Dijkstra: клетка пола, осев, простреливает
+// свой ряд в обе стороны до стены; у пробитого кирпича пересчитываются уже осевшие соседи. Раньше это была
+// неподвижная точка по раундам (кирпич за раунд), на сплошных кирпичах - до 64 полных пересчётов на проход.
 const DIG: i32 = 3;
 const OPEN: i32 = 80;
 
+/// Прострел кирпича: dk - цена (DIG*k), at - когда стрелок на месте, s - стрелок.
+#[derive(Clone, Copy)]
+struct Shot { dk: i32, at: i32, s: i32 }
+const NO_SHOT: Shot = Shot { dk: 0, at: 0, s: -1 };
+
 struct Reach<'a> {
-    cell: &'a [u16; N], doors: bool, burnt: &'a [u16], at: &'a [i32], ready: &'a [i32], down: bool,
-    dist: Vec<i32>, pred: Option<&'a mut [i32]>, buckets: Vec<Vec<u16>>, fly: Vec<i32>, cur: i32,
+    cell: &'a [u16; N], doors: bool, down: bool,
+    /// по кирпичу: прострел с самым ранним открытием (at+dk) и с самой малой ценой (для тех, кто придёт позже)
+    early: Vec<Shot>, cheap: Vec<Shot>, ready: Vec<i32>,
+    /// подобранные стрелки (проход подбора): кирпич с подбором простреливает только свой стрелок
+    pick: Option<&'a HashMap<usize, Pick>>,
+    dist: Vec<i32>, pred: Vec<i32>, buckets: Vec<Vec<u16>>, fly: Vec<i32>, cur: i32, now: usize,
+    /// пробитые за текущее ведро: соседей пересчитать один раз в его конце
+    dirty: Vec<u16>, is_dirty: Vec<bool>,
 }
-impl Reach<'_> {
+impl<'a> Reach<'a> {
+    fn new(cell: &'a [u16; N], doors: bool, down: bool, pick: Option<&'a HashMap<usize, Pick>>) -> Self {
+        Reach { cell, doors, down, early: vec![NO_SHOT; N], cheap: vec![NO_SHOT; N], ready: vec![0; N], pick,
+            dist: vec![FAR; N], pred: vec![-1; N], buckets: Vec::with_capacity(64), fly: vec![FAR; N], cur: -1, now: 0,
+            dirty: Vec::new(), is_dirty: vec![false; N] }
+    }
     #[inline] fn ty(&self, j: usize) -> u16 { if j < N { self.cell[j] & 255 } else { 0 } }
+    #[inline] fn burnt(&self, j: usize) -> bool { j < N && self.early[j].s >= 0 }
+    /// Сколько стоит войти в клетку j, придя в момент d (0 - клетка не мягкая).
     #[inline] fn soft(&self, j: usize, d: i32) -> i32 {
-        if self.burnt[j] != 0 { (self.burnt[j] as i32 + 0.max(self.at[j] - d)).max(self.ready[j] - d) }
-        else if self.ty(j) > t::DEEP || self.doors && self.ty(j) == t::DOOR { 1 } else { 0 }
+        if self.burnt(j) {
+            let (a, b) = (self.early[j], self.cheap[j]);
+            (a.dk + 0.max(a.at - d)).min(b.dk + 0.max(b.at - d)).max(self.ready[j] - d)
+        } else if self.ty(j) > t::DEEP || self.doors && self.ty(j) == t::DOOR { 1 } else { 0 }
     }
     #[inline] fn solid(&self, j: usize) -> bool {
         if j >= N { return true; }
         let t = self.ty(j);
-        t == t::WALL || t == t::LADDER || t == t::BRIDGE || t == t::TRAP || t == t::BRICK && !(self.down && self.burnt[j] != 0)
+        t == t::WALL || t == t::LADDER || t == t::BRIDGE || t == t::TRAP || t == t::BRICK && !(self.down && self.burnt(j))
     }
-    #[inline] fn under(&self, j: usize) -> bool { self.down && j < N && self.burnt[j] != 0 }
+    #[inline] fn under(&self, j: usize) -> bool { self.down && self.burnt(j) }
     #[inline] fn edge(&mut self, j: isize, d: i32) {
         if j >= 0 && (j as usize) < N {
             let j = j as usize;
             if !deadly(self.ty(j)) && d < self.dist[j] {
                 self.dist[j] = d;
-                if let Some(p) = self.pred.as_deref_mut() { p[j] = self.cur; }
-                let d = d as usize;
-                if self.buckets.len() <= d { self.buckets.resize_with(d + 1, Vec::new); }
-                self.buckets[d].push(j as u16);
+                self.pred[j] = self.cur;
+                // раньше текущего ведра улучшений не бывает (вход в кирпич - не раньше его открытия); на всякий случай - в текущее
+                let b = (d as usize).max(self.now);
+                if self.buckets.len() <= b { self.buckets.resize_with(b + 1, Vec::new); }
+                self.buckets[b].push(j as u16);
             }
         }
     }
@@ -207,7 +232,7 @@ impl Reach<'_> {
         for &(x, tx) in got {
             if tx < self.fly[x] {
                 self.fly[x] = tx;
-                if tx < self.dist[x] { if let Some(p) = self.pred.as_deref_mut() { p[x] = i as i32; } }
+                if tx < self.dist[x] { self.pred[x] = i as i32; }
             }
         }
         self.edge(j as isize, t);
@@ -240,43 +265,94 @@ impl Reach<'_> {
         let t = self.ty(j);
         if sj != 0 { self.edge(j as isize, d + sj); } else if t != t::WALL && t != t::BRICK && t != t::DOOR { self.edge(j as isize, d + 1); }
     }
+    /// Ходы из клетки i, где герой в момент di.
+    fn step(&mut self, i: usize, di: i32, m: &mut Vec<usize>) {
+        self.cur = i as i32;
+        if self.burnt(i) || self.soft(i, di) != 0 {
+            let over = self.under(i + 32);
+            if !self.solid(i + 32) && self.cell[i] & FLOOR == 0 && !over { self.fall(i, di); return; }
+            if (i & 31) < 31 { self.side(i + 1, di); }
+            if (i & 31) > 0 { self.side(i - 1, di); }
+            if over { self.fall(i, di); }
+            if i + 32 < N && self.ty(i + 32) == t::LADDER { self.edge(i as isize + 32, di + 1); }
+            return;
+        }
+        let grow = i + 32 < N && growing(self.ty(i + 32));
+        if self.cell[i] & FLOOR == 0 { self.fall(i, di); if !grow { return; } }
+        moves(self.cell, i, grow, m);
+        for k in 0..m.len() { let j = m[k]; self.edge(j as isize, di + 1); }
+        if self.under(i + 32) { self.fall(i, di); }
+        if (i & 31) < 31 { let sj = self.soft(i + 1, di); if sj != 0 { self.edge(i as isize + 1, di + sj); } }
+        if (i & 31) > 0 { let sj = self.soft(i - 1, di); if sj != 0 { self.edge(i as isize - 1, di + sj); } }
+    }
+    /// Герой осел на клетке пола s в момент d: прострел ряда в обе стороны (k-й кирпич - DIG*k), до стены.
+    fn shoot(&mut self, s: usize, d: i32) {
+        for dx in [1i32, -1] {
+            let mut c = (s & 31) as i32 + dx;
+            let mut k = 0;
+            while (0..32).contains(&c) {
+                let j = (s & !31) + c as usize;
+                let t = self.ty(j);
+                if t == t::WALL { break; }
+                c += dx;
+                if t != t::BRICK { continue; }
+                k += 1;
+                let p = self.pick.and_then(|p| p.get(&j).copied());
+                if p.is_some_and(|p| p.s != s as i32) { continue; }
+                let sh = Shot { dk: DIG * k, at: d, s: s as i32 };
+                let (a, b) = (self.early[j], self.cheap[j]);
+                let better_a = a.s < 0 || sh.at + sh.dk < a.at + a.dk || sh.at + sh.dk == a.at + a.dk && sh.dk < a.dk;
+                let better_b = b.s < 0 || sh.dk < b.dk;
+                if !better_a && !better_b { continue; }
+                if better_a { self.early[j] = sh; }
+                if better_b { self.cheap[j] = sh; }
+                self.ready[j] = p.map_or(0, |p| p.ready);
+                if !self.is_dirty[j] { self.is_dirty[j] = true; self.dirty.push(j as u16); }
+            }
+        }
+    }
+    /// Кирпич j стал проходим (или раньше): заново ходы осевших клеток, откуда в него входят - сам, бока, столбец сверху
+    /// Входы в кирпич - не раньше now + DIG, так что отложить до конца ведра можно.
+    fn opened(&mut self, j: usize, m: &mut Vec<usize>) {
+        let now = self.now as i32;
+        let again = |r: &mut Self, x: usize, m: &mut Vec<usize>| { let dx = r.dist[x]; if dx <= now { r.step(x, dx, m); } };
+        again(self, j, m);
+        if (j & 31) < 31 { again(self, j + 1, m); }
+        if (j & 31) > 0 { again(self, j - 1, m); }
+        let mut x = j;
+        while x >= 32 {
+            x -= 32;
+            again(self, x, m);
+        }
+    }
     fn run(&mut self, from: usize) {
         self.dist[from] = 0;
         self.buckets.push(vec![from as u16]);
         let mut m = Vec::with_capacity(4);
+        let shooting = self.pick.is_some();
         let mut d = 0usize;
         while d < self.buckets.len() {
+            self.now = d;
             let list = std::mem::take(&mut self.buckets[d]);
             let di = d as i32;
             for &i in &list {
                 let i = i as usize;
                 if self.dist[i] != di { continue; }
-                self.cur = i as i32;
-                if self.burnt[i] != 0 || self.soft(i, di) != 0 {
-                    let over = self.under(i + 32);
-                    if !self.solid(i + 32) && self.cell[i] & FLOOR == 0 && !over { self.fall(i, di); continue; }
-                    if (i & 31) < 31 { self.side(i + 1, di); }
-                    if (i & 31) > 0 { self.side(i - 1, di); }
-                    if over { self.fall(i, di); }
-                    if i + 32 < N && self.ty(i + 32) == t::LADDER { self.edge(i as isize + 32, di + 1); }
-                    continue;
-                }
-                let grow = i + 32 < N && growing(self.ty(i + 32));
-                if self.cell[i] & FLOOR == 0 { self.fall(i, di); if !grow { continue; } }
-                moves(self.cell, i, grow, &mut m);
-                for k in 0..m.len() { let j = m[k]; self.edge(j as isize, di + 1); }
-                if self.under(i + 32) { self.fall(i, di); }
-                if (i & 31) < 31 { let sj = self.soft(i + 1, di); if sj != 0 { self.edge(i as isize + 1, di + sj); } }
-                if (i & 31) > 0 { let sj = self.soft(i - 1, di); if sj != 0 { self.edge(i as isize - 1, di + sj); } }
+                self.step(i, di, &mut m);
+                if shooting && self.cell[i] & FLOOR != 0 { self.shoot(i, di); }
             }
+            while let Some(j) = self.dirty.pop() { let j = j as usize; self.is_dirty[j] = false; self.opened(j, &mut m); }
+            // прострел мог дописать в текущее ведро
+            if !self.buckets[d].is_empty() { continue; }
             d += 1;
         }
         for j in 0..N { if self.fly[j] < self.dist[j] { self.dist[j] = self.fly[j]; } }
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn reach(cell: &[u16; N], from: usize, doors: bool, burnt: &[u16], at: &[i32], ready: &[i32], down: bool, pred: Option<&mut [i32]>) -> Vec<i32> {
-    let mut r = Reach { cell, doors, burnt, at, ready, down, dist: vec![FAR; N], pred, buckets: Vec::with_capacity(64), fly: vec![FAR; N], cur: -1 };
+/// Обычный reach при уже простреленных кирпичах (открыты с нуля, цена - самый дешёвый прострел), без новых прострелов.
+fn reach_burnt(cell: &[u16; N], from: usize, doors: bool, down: bool, burnt: &[Shot]) -> Vec<i32> {
+    let mut r = Reach::new(cell, doors, down, None);
+    for j in 0..N { if burnt[j].s >= 0 { let sh = Shot { dk: burnt[j].dk, at: 0, s: burnt[j].s }; r.early[j] = sh; r.cheap[j] = sh; } }
     r.run(from);
     r.dist
 }
@@ -284,51 +360,39 @@ fn reach(cell: &[u16; N], from: usize, doors: bool, burnt: &[u16], at: &[i32], r
 #[derive(Clone, Copy)]
 struct Pick { s: i32, ready: i32 }
 
+/// Расстояния от from; с goals - подбор стрелков на пути к ближней цели (см. dig_). Кеш на поток: в поиске одна и та же
+/// карта с героем в той же клетке встречается много раз (отличаются человечки и таймеры), а оценка от них не зависит.
 pub fn dig(cell: &[u16; N], from: i32, doors: bool, down: bool, goals: Option<&[usize]>) -> Vec<i32> {
-    // из клетки вне карты в JS не достижимо ничего (dist[from] = 0 не пишется)
+    use std::hash::{Hash, Hasher};
+    let key = |salt: u64| {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        salt.hash(&mut h); cell.hash(&mut h); from.hash(&mut h); doors.hash(&mut h); down.hash(&mut h); goals.hash(&mut h);
+        h.finish()
+    };
+    let k = (key(1) as u128) << 64 | key(2) as u128;
+    thread_local! { static CACHE: std::cell::RefCell<HashMap<u128, Vec<i32>>> = std::cell::RefCell::new(HashMap::new()); }
+    if let Some(v) = CACHE.with(|c| c.borrow().get(&k).cloned()) { return v; }
+    let v = dig_(cell, from, doors, down, goals);
+    CACHE.with(|c| { let mut c = c.borrow_mut(); if c.len() >= DIG_CACHE { c.clear(); } c.insert(k, v.clone()); });
+    v
+}
+/// Записей в кеше dig на поток (~2,8 КБ каждая).
+const DIG_CACHE: usize = 4096;
+/// Сам расчёт: с goals - подбор стрелков на пути к ближней цели: дыра зарастает (OPEN), так что
+/// кирпич на пути простреливает тот, кто успевает к нему вовремя; до 8 проходов.
+fn dig_(cell: &[u16; N], from: i32, doors: bool, down: bool, goals: Option<&[usize]>) -> Vec<i32> {
     if from < 0 || from as usize >= N { return vec![FAR; N]; }
     let from = from as usize;
     let ty = |j: usize| cell[j] & 255;
-    let mut burnt = vec![0u16; N];
-    let mut at = vec![0i32; N];
-    let mut ready = vec![0i32; N];
-    let mut shooter = vec![-1i32; N];
-    let zero = vec![0i32; N];
     let mut pick: HashMap<usize, Pick> = HashMap::new();
     let mut dist = Vec::new();
-    let mut pred = vec![-1i32; N];
     for _pass in 0..8 {
-        burnt.fill(0); at.fill(0); ready.fill(0); shooter.fill(-1);
-        for _round in 0..64 {
-            pred.fill(-1);
-            dist = reach(cell, from, doors, &burnt, &at, &ready, down, Some(&mut pred));
-            let mut more = false;
-            for i in 0..N {
-                if dist[i] >= FAR || cell[i] & FLOOR == 0 { continue; }
-                for dx in [1i32, -1] {
-                    let mut c = (i & 31) as i32 + dx;
-                    let mut k = 0;
-                    while (0..32).contains(&c) {
-                        let j = (i & !31) + c as usize;
-                        let t = ty(j);
-                        if t == t::WALL { break; }
-                        if t != t::BRICK { c += dx; continue; }
-                        k += 1;
-                        let p = pick.get(&j).copied();
-                        if let Some(p) = p { if p.s != i as i32 { c += dx; continue; } }
-                        let fresh = burnt[j] == 0;
-                        let dk = DIG * k;
-                        if fresh || dk < burnt[j] as i32 || dk == burnt[j] as i32 && dist[i] < at[j] {
-                            burnt[j] = dk as u16; at[j] = dist[i]; shooter[j] = i as i32;
-                            ready[j] = p.map_or(0, |p| p.ready); more = true;
-                        }
-                        if fresh { break; }
-                        c += dx;
-                    }
-                }
-            }
-            if !more { break; }
-        }
+        let (early, cheap, pred) = {
+            let mut r = Reach::new(cell, doors, down, Some(&pick));
+            r.run(from);
+            dist = r.dist;
+            (r.early, r.cheap, r.pred)
+        };
         let Some(goals) = goals else { return dist; };
         let mut g: i32 = -1;
         for &x in goals { if dist[x] < FAR && (g < 0 || dist[x] < dist[g as usize]) { g = x as i32; } }
@@ -345,11 +409,12 @@ pub fn dig(cell: &[u16; N], from: i32, doors: bool, down: bool, goals: Option<&[
             if p >= 0 && (p & 31) == (j & 31) { let mut x = j - 32; while x > p { on_path[x as usize] = true; path.push(x as usize); x -= 32; } }
             j = pred[ju]; n += 1;
         }
+        let mut seen: HashMap<usize, Vec<i32>> = HashMap::new();
         for q in 0..path.len() {
             let j = path[q];
             let after = if q > 0 { path[q - 1] } else { j };
             if j == from { continue; }
-            if ty(j) != t::BRICK || shooter[j] < 0 || pick.contains_key(&j) { continue; }
+            if ty(j) != t::BRICK || early[j].s < 0 || pick.contains_key(&j) { continue; }
             let mut best = Pick { s: -1, ready: -1 };
             for dx in [1i32, -1] {
                 let mut c = (j & 31) as i32 - dx;
@@ -358,8 +423,9 @@ pub fn dig(cell: &[u16; N], from: i32, doors: bool, down: bool, goals: Option<&[
                     let s = (j & !31) + c as usize;
                     let t = ty(s);
                     if t == t::WALL { break; }
-                    if dist[s] < FAR && cell[s] & FLOOR != 0 && (t != t::BRICK || burnt[s] != 0 && on_path[s]) {
-                        let r = reach(cell, s, doors, &burnt, &zero, &zero, down, None);
+                    // стрелок на месте раньше, чем через кирпич проходят: иначе он достижим только через этот кирпич
+                    if dist[s] < dist[j] && cell[s] & FLOOR != 0 && (t != t::BRICK || early[s].s >= 0 && on_path[s]) {
+                        let r = seen.entry(s).or_insert_with(|| reach_burnt(cell, s, doors, down, &cheap));
                         let go = if r[j] < FAR { r[j] } else { r[after] };
                         if go < FAR && go - DIG * k <= OPEN && (best.ready < 0 || dist[s] + go < best.ready) { best = Pick { s: s as i32, ready: dist[s] + go }; }
                     }
