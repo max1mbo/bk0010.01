@@ -9,7 +9,8 @@ const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 
 for (const [set, plans] of Object.entries(PLANS)) for (const [n, plan] of Object.entries(plans)) test(`план ${set} ${n} проходит уровень`, () => {
   const [game, mod] = set.split('-'), level = +n, all = mod === 'all' || mod === 'allwalk';
-  const b = K.start(roms, game, { level, speed: 1, sleep: mod !== 'walk' && mod !== 'allwalk' });
+  // как в «Смотреть»: щелчок клавиш заглушён (MOV -> CMP в мониторе), план от этого не сдвигается
+  const b = K.start(roms, game, { level, speed: 1, sleep: mod !== 'walk' && mod !== 'allwalk' }); K.quietKeys(b);
   const moves = plan.map(([k, hold, wait]) => ({ key: MOVES[k], hold, wait }));
   // «все клады»: ход за ходом, сколько кладов было на карте, когда уровень кончился
   let left = -1;
