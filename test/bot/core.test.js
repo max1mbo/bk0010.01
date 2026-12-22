@@ -61,7 +61,7 @@ test('поиск с подсказкой: продолжает от состоя
   assert.deepStrictEqual(P.toArr(half.core.exec(half.acts)), P.toArr(half.recs));
 });
 
-test('«все клады»: клад, после которого яма без выхода, - не цель; без ключа это тупик (клад-1, 16)', () => {
+test('«все клады»: клад, после которого яма без выхода, хуже жадного (клад-1, 16)', () => {
   // состояние, где застревал поиск: герой (12,9) над колодцем (сюда спрыгнул через прожжённый ряд 8, обратно
   // не подняться); клад (14,10) - в шаге, но падение кончается в яме (18,9)-(18,10) у запертой двери, а ключ (3,8)
   // не взят. Жадная оценка звала в яму: h = 6*40 + 2. Верно - тупик
@@ -71,7 +71,8 @@ test('«все клады»: клад, после которого яма без
   for (const m of recs.slice(1)) core.run(['rec', m.key, m.hold, m.wait]);
   assert.equal(core.left(), 6);
   const h = core.est();
-  assert.equal(h, 6 * 40 + 500, `оценка ${h}: ни один клад не выводит к выходу`);
+  // модель не находит выхода ни после одного клада: штраф, но не «тупик» - модель может не знать трюка
+  assert.ok(h > 6 * 40 + 2 + 50 && h < 6 * 40 + 500, `оценка ${h}: яма должна быть хуже жадных 242, но не тупиком`);
 });
 
 test('клад за кладом: архив подцелей проходит уровень «все клады, ходят», план проходит с нуля', async () => {
@@ -111,4 +112,56 @@ test('ячейка архива: что осталось + область каж
   // клад-1, 3: пока герой стоит, человечки идут к нему (на 10-м стоят - их держит положение героя)
   const r = await stages({ game: 'klad1', level: 3, walk: true }, { nw: 2, sec: 1, sub: 1, starts: [0, 100, 200, 300], quiet: true });
   assert.ok(r.cells >= 2, `ячеек со стартов ${r.cells}`);
+});
+
+test('«все клады»: путь к ключу модель не находит - это не тупик со старта (клад-1, 14)', () => {
+  const core = C.make({ game: 'klad1', level: 14, walk: true, all: true });
+  const r = core.root();
+  assert.ok(r.h < r.left * 40 + 500, `оценка ${r.h} при ${r.left} кладах - старт принят за тупик`);
+});
+
+test('гибель видна и после жизни за клад: жизней меньше, чем до действия, а не чем на старте (клад-1, 16)', () => {
+  const R = require('../../bot/rules.js'), K = require('../../src/klad.js');
+  const recs = P.toObj(require('./fixtures/klad1-allwalk-16-pit.json'));
+  const core = C.make({ game: 'klad1', level: 16, walk: true, all: true, lead: recs[0].wait });
+  core.b.load(core.start);
+  for (const m of recs.slice(1)) core.run(['rec', m.key, m.hold, m.wait]);
+  assert.ok(K.lives(core.b) > core.lives0, `жизней ${K.lives(core.b)} - за клады дали больше стартовых ${core.lives0}`);
+  // человечек 1 - в клетку героя: следующий такт его ловит
+  const cell = R.w(core.b, R.OBJ.hero.cell);
+  core.b.mem[R.OBJ.e1.cell] = cell & 255; core.b.mem[R.OBJ.e1.cell + 1] = cell >> 8;
+  core.run(['w', 200]);
+  assert.ok(core.dead(), `не видна гибель: жизней ${K.lives(core.b)}, стартовых ${core.lives0}`);
+});
+
+test('гибель видна, когда жизнь за клад начислена в том же действии (клад-1, 14: падение в яму)', () => {
+  const recs = P.toObj(require('./fixtures/klad1-allwalk-14-drown.json'));
+  const core = C.make({ game: 'klad1', level: 14, walk: true, all: true, lead: recs[0].wait });
+  core.b.load(core.start);
+  for (const m of recs.slice(1)) core.run(['rec', m.key, m.hold, m.wait]);
+  assert.ok(!core.dead(), 'до шага вправо герой жив');
+  core.run('right');
+  assert.ok(core.dead(), 'шаг вправо - падение и гибель, а ядро её не видит');
+});
+
+test('подсказка с починкой: где чужой план губит героя, короткий поиск возвращает на его маршрут (клад-1, 14)', async () => {
+  const { stages } = require('../../bot/stages.js');
+  const rec = read('klad1-all-14');
+  const g = P.guideTrack(rec, true);
+  assert.equal(g.acts.length, g.track.length, 'маршрут: клетка героя и что осталось - после каждого действия');
+  // буквально подсказка гибнет на 12-м действии (человечек на лестнице (14,8))
+  const r = await stages({ game: 'klad1', level: 14, walk: true, all: true }, { nw: 4, sec: 90, quiet: true, guide: g, sub: 1 });
+  assert.ok(r.guideAt > 30, `по маршруту подсказки дошли до действия ${r.guideAt} из ${g.acts.length}`);
+});
+
+test('человечек утонул - стоит в точке появления: узел помечает его «убранным» (клад-1, 14)', () => {
+  const R = require('../../bot/rules.js');
+  const core = C.make({ game: 'klad1', level: 14, walk: true, all: true });
+  core.b.load(core.start);
+  core.run(['w', 100]);
+  assert.equal(core.node().gone, 0, 'на старте никто не убран');
+  const water = 17 * 32 + 6, a = require('../../src/klad.js').A.MAP + 2 * water;     // над водой: падает и тонет
+  core.b.mem[R.OBJ.e1.cell] = a & 255; core.b.mem[R.OBJ.e1.cell + 1] = a >> 8;
+  core.run(['w', 100]);
+  assert.equal(core.node().gone & 1, 1, `человечек 1 в ${R.foes(core.b)[0].at}, точка появления ${R.spawn(core.b)[0]}`);
 });

@@ -50,4 +50,14 @@ function guideActs(rec) {
 // вступление для поиска с подсказкой: тот же режим человечков - как в подсказке (иначе человечки к первому шагу
 // окажутся в другом месте), другой режим - null (вступление ядра по умолчанию)
 const guideLead = (rec, walk) => (rec.enemies === 'walk') === !!walk ? toObj(rec.plan)[0].wait : null;
-module.exports = { KEYS, toArr, toObj, ticks, isShot, fromRecords, save, guideActs, guideLead };
+// маршрут подсказки для починки: действия и после каждого - клетка героя и что осталось собрать (sig ядра
+// режима поиска: all - клады-двойники тоже клады). Проигрывается в режиме человечков самой подсказки
+function guideTrack(rec, all) {
+  const acts = guideActs(rec), recs = toObj(rec.plan);
+  const core = require('./core.js').make({ game: rec.game, level: rec.level, walk: rec.enemies === 'walk', all: !!all, lead: recs[0].wait });
+  core.b.load(core.start);
+  const track = [];
+  for (const a of acts) { core.run(a); const c = core.node(); track.push({ hero: c.hero, sig: c.sig }); }
+  return { acts, track };
+}
+module.exports = { KEYS, toArr, toObj, ticks, isShot, fromRecords, save, guideActs, guideLead, guideTrack };

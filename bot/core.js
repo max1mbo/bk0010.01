@@ -27,6 +27,14 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
   const b = fresh();
   for (let i = 0; i < lead; i++) b.run(R.CHUNK);
   const lives0 = K.lives(b);
+  // гибель посреди действия: жизней стало меньше хоть на такт (жизнь за клад начислена и тут же списана -
+  // итог «не меньше, чем до действия», а герой погиб: клад-1 14). Сторожим каждый такт
+  let died = false, livesTick = lives0, drowned = 0;
+  const run0 = b.run;
+  b.run = function (cycles) {
+    run0.call(this, cycles); const l = K.lives(this); if (l < livesTick) died = true; livesTick = l;
+    drowned |= goneNow();
+  };
   const of = (bk, t) => { const o = []; for (let i = 0; i < R.N; i++) if (bk.mem[K.A.MAP + 2 * i] === t) o.push(i); return o; };
   const left = (bk = b) => ITEMS.reduce((n, t) => n + of(bk, t).length, 0);
   const passed = bk => R.passed(bk, L, LAST);
@@ -68,6 +76,7 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
   }
   // исполнить действие от текущего состояния: записи плана или null (не вышло)
   function run(a) {
+    died = false; livesTick = K.lives(b); drowned = 0;
     if (typeof a === 'string') { const m = Bot.act(b, a, 1, needAll); return m && [m]; }
     if (a[0] === 'w') { for (let i = 0; i < a[1]; i++) b.run(R.CHUNK); return [{ key: null, hold: 0, wait: a[1] }]; }
     if (a[0] === 'fs') return fallShot(a[1], a[2], a[3]);
@@ -91,7 +100,7 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
   // «Все клады»: 40 за клад + путь до лучшего клада, после которого можно выбраться: клад берут на лету в колодце,
   // а падение может кончиться ямой у запертой двери (клад-1, 16: (14,10) над ямой (18,10), ключ (3,8) не взят).
   // Такой клад засчитывается только через ключ: путь к ключу, от него к кладу, а дверь тогда открыта.
-  const outMemo = new Map();
+  const outMemo = new Map(), UNSURE = 100;
   function out(cell, g, open) {
     const L = cell[g] & R.BIT.FLOOR && !(cell[g] & R.BIT.THROUGH) ? g : R.land(cell, g);
     if (L < 0) return false;
@@ -127,12 +136,21 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
       list.sort((p, q) => p[0] - q[0]);
       for (const [d, g] of list.slice(0, 3)) if (d < best && out(cell, g, open)) { best = d; break; }
     }
-    return items.length * 40 + (best < R.FAR ? best : 500);
+    if (best < R.FAR) return items.length * 40 + best;
+    // ни после одного из ближайших кладов модель не видит выхода. Это не доказанный тупик: модель может не знать
+    // трюка (к ключу на клад-1 14 и 16 - тоннель с таймингом). Штраф UNSURE, а «тупик» (500) - только когда
+    // не достать ни одного клада
+    direct.sort((p, q) => p[0] - q[0]);
+    return items.length * 40 + (direct.length ? direct[0][0] + UNSURE : 500);
   }
   const est = () => { const h = all ? allEst() : Bot.estimate(b, needAll); return needAll && left() ? h : h + race(h); };
   // sig - что осталось собрать: клетки кладов и ключей (ячейка архива подцелей)
   const sig = () => ITEMS.flatMap(t => of(b, t)).concat(['k'], of(b, R.TYPE.key)).join(',');
-  const info = () => ({ hero: R.heroAt(b), foes: R.foes(b).map(e => e.at), holes: holes(), left: needAll ? left() : 0, sig: sig() });
+  // gone - кто из человечков убран: утонул и стоит в точке появления, ждёт счётчика (бит 1 - первый, 2 - второй)
+  // утонувший стоит в точке появления 1-2 с, и долгое действие это проскакивает: сторожим каждый такт действия
+  function goneNow() { const sp = R.spawn(b); return R.foes(b).reduce((m, e, j) => m | (e.at === sp[j] && e.delay > 0 ? 1 << j : 0), 0); }
+  const gone = () => goneNow() | drowned;
+  const info = () => { const f = R.foes(b); return { hero: R.heroAt(b), foes: f.map(e => e.at), holes: holes(), left: needAll ? left() : 0, sig: sig(), gone: gone() }; };
 
   const mine = new Set();          // ключи, уже отданные этим ядром
   // раскрыть узел: потомки { s, acts, mv, key, h, ...info } или { done, acts, mv } / { dead } / { dup }
@@ -143,7 +161,7 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
       b.load(s);
       const m = run(a); if (!m) continue;
       if (passed(b)) { if (all && left0) { out.push({ dead: true }); continue; } out.push({ done: true, act: a, mv: m }); break; }
-      if (K.lives(b) < lives0 || R.foes(b).some(e => e.at === R.heroAt(b))) { out.push({ dead: true }); continue; }
+      if (dead()) { out.push({ dead: true }); continue; }
       const k = key(); if (mine.has(k)) { out.push({ dup: true }); continue; }
       mine.add(k);
       out.push({ s: snap(), act: a, mv: m, key: k, h: est(), ...info() });
@@ -158,7 +176,7 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
     for (const a of acts) {
       const n0 = all ? left() : 0, m = run(a); if (!m) return null;
       out.push(...m);
-      if (K.lives(b) < lives0) return null;
+      if (dead()) return null;
       if (passed(b)) return all && n0 ? null : out;
     }
     return null;
@@ -171,7 +189,7 @@ function make({ game = 'klad1', level, walk = false, all = false, lead = LEAD })
   }
   // узел из текущего состояния машины (для подсказки): как потомок в expand
   const node = () => ({ s: snap(), key: key(), h: est(), ...info() });
-  const dead = () => K.lives(b) < lives0 || R.foes(b).some(e => e.at === R.heroAt(b));
+  function dead() { return died || R.foes(b).some(e => e.at === R.heroAt(b)); }
   return { b, game, level: L, walk, all, start, root, expand, run, exec, verify, passed, left, lives0, fallingNow, lead, node, dead, est, reset: () => mine.clear() };
 }
 

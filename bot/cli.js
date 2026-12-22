@@ -59,7 +59,7 @@ async function main() {
     else if (o.guide) console.log('подсказки нет');
     fs.mkdirSync(RUNS, { recursive: true });
     const base = path.join(RUNS, `v2-${set}-${nn(n)}`);
-    const so = { mode: o.mode, nw: o.nw, maxn: o.max, sec: o.sec, sub: o.sub, guide: guide && guide.acts, log: base + '.log', best: base + '.best.json' };
+    const so = { mode: o.mode, nw: o.nw, maxn: o.max, sec: o.sec, sub: o.sub, guide: guide && (o.stages ? P.guideTrack(guide.rec, s.all) : guide.acts), log: base + '.log', best: base + '.best.json' };
     let r = await (o.stages ? stages(params, so) : search(params, so));
     if (!r.ok) process.exit(1);
     P.save(base + '.json', r.core, r.acts, r.recs, { method: 'v2-' + (o.stages ? 'stages' : o.mode || 'bfws'), nodes: r.n });
