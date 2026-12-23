@@ -63,3 +63,20 @@ test('без щелчка клавиш: стрелки не пищат, а зв�
   assert.equal(q.rom, 0);
   assert.equal(q.game, loud.game, 'звуки игры те же');
 });
+
+// «Новые лабиринты» 4: кирпичи (2,18) и (3,17) над лестницами перед выходом запирают его - ни с каким таймингом
+// не пройти; Klad.MAPFIX убирает их во всех режимах (и в игре), прочие клетки и уровни не трогает.
+test('новые лабиринты 4: запор у выхода убран, остальное как в оригинале', () => {
+  const map = b => Array.from({ length: 22 * 32 }, (_, i) => b.mem[K.A.MAP + i * 2]);
+  for (const sleep of [true, false]) {
+    const b = K.start(roms, 'klad1b', { level: 4, speed: 1, sleep }), m = map(b);
+    assert.strictEqual(m[2 * 32 + 18], K.T.empty); assert.strictEqual(m[3 * 32 + 17], K.T.empty);
+  }
+  // без поправки там кирпичи: сравниваем с картой, развёрнутой из нетронутого ROM
+  const raw = K.start(roms, 'klad1b', { level: 4, speed: 1, sleep: true, fix: false }), fixed = K.start(roms, 'klad1b', { level: 4, speed: 1, sleep: true });
+  const a = map(raw), f = map(fixed);
+  assert.strictEqual(a[2 * 32 + 18], K.T.brick); assert.strictEqual(a[3 * 32 + 17], K.T.brick);
+  assert.deepStrictEqual(a.map((t, i) => i === 2 * 32 + 18 || i === 3 * 32 + 17 ? -1 : t), f.map((t, i) => i === 2 * 32 + 18 || i === 3 * 32 + 17 ? -1 : t));
+  const l5 = fix => map(K.start(roms, 'klad1b', { level: 5, speed: 1, sleep: true, fix }));
+  assert.deepStrictEqual(l5(true), l5(false));
+});

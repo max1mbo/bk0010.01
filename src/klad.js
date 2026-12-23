@@ -167,21 +167,26 @@ const quietKeys = bk => ww(bk, 0o102062, 0o022737);   // MOV #320,@#177716 -> CM
 // В режиме «все клады» их убираем с карты, пока уровень ещё упакован, - на экране их нет, собирать нечего.
 // Строку читает и Rust (bkcore::klad::unreachable) - одна строка JSON.
 const UNREACHABLE = {"klad1": {"16": [[14, 11], [14, 12], [14, 13]]}};
-function dropUnreachable(bk, id) {
-  for (const [n, cells] of Object.entries(UNREACHABLE[GAMES[id].rom] || {})) for (const [r, c] of cells) {
+// Поправки карт во всех режимах: «новые лабиринты» 4 - кирпичи (2,18) и (3,17) над лестницами перед выходом
+// запирают его, ни с каким таймингом не пройти. Одна строка JSON, Rust читает её же.
+const MAPFIX = {"klad1b": {"4": [[2, 18], [3, 17]]}};
+// Клетки из таблицы (игра -> уровень -> [ряд, столбец]) - пустые в упакованной карте, пока уровень не развёрнут.
+function clearCells(bk, id, table) {
+  for (const [n, cells] of Object.entries(table[GAMES[id].rom] || {})) for (const [r, c] of cells) {
     const i = r * 32 + c, at = A.MAPS + (n - 1) * 352 + (i >> 1);
     bk.mem[at] &= i & 1 ? 0x0f : 0xf0;
   }
 }
 
 // Пройти заставку и правила, чтобы игра началась сразу с нужного уровня; all - режим «все клады».
-function start(roms, id, { level = 1, speed = 4, sleep = false, all = false } = {}) {
+function start(roms, id, { level = 1, speed = 4, sleep = false, all = false, fix = true } = {}) {
   const bk = BK.boot(roms.monitor, roms[GAMES[id].rom]), sec = s => bk.run(BK.CPU_HZ * s);
   const press = (code) => { bk.key(code); bk.keyDown = true; sec(0.1); bk.keyDown = false; };
   sec(3); press(BK.KEY.enter); sec(1.5);
   if (id === 'school') installLessons(bk);
   if (id === 'school' || sleep) sleepEnemies(bk);
-  if (all) dropUnreachable(bk, id);
+  if (fix) clearCells(bk, id, MAPFIX);
+  if (all) clearCells(bk, id, UNREACHABLE);
   press(48 + speed); sec(1);
   if (id === 'school' || sleep || level !== 1) jump(bk, level, sec);
   return bk;
@@ -211,6 +216,6 @@ function find(bk, type) {
   for (let i = 0; i < 704; i++) if (bk.mem[A.MAP + i * 2] === type) out.push([i >> 5, i & 31]);
   return out;
 }
-const Klad = { A, T, GAMES, LESSONS, UNREACHABLE, start, jump, level, lives, setLives, hero, find, canClimb, installMap, quietKeys };
+const Klad = { A, T, GAMES, LESSONS, UNREACHABLE, MAPFIX, start, jump, level, lives, setLives, hero, find, canClimb, installMap, quietKeys };
 if (typeof module !== 'undefined') module.exports = Klad; else root.Klad = Klad;
 })(this);
