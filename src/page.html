@@ -137,7 +137,7 @@ function boot(m) {
     brain = save.enemies === 'smart' && save.game !== 'school' ? KladAI.attach(bk, { speed: save.speed }) : null;
     baseLives = Klad.lives(bk); shown = save.level;
   } else if (m === 'watch') {
-    brain = null; bk = Klad.start(ROMS, watch.game, { level: watch.level, speed: 1, sleep: !watch.walk }); Klad.quietKeys(bk); watch.begin();   // бот жмёт часто - без щелчка клавиш; планы с ним проходят такт в такт
+    brain = null; bk = Klad.start(ROMS, watch.game, { level: watch.level, speed: 1, sleep: !watch.walk, all: watch.all }); Klad.quietKeys(bk); watch.begin();   // бот жмёт часто - без щелчка клавиш; планы с ним проходят такт в такт
   } else {
     brain = null; bk = BK.boot(ROMS.monitor, ROMS.klad1); if (m === 'title') { bk.run(BK.CPU_HZ * 2); $('menu').hidden = false; } }
   bk.onSpeaker = audio.toggle; audio.reset(bk); describe();

@@ -40,6 +40,8 @@ impl Act {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rec { pub key: u8, pub hold: u32, pub wait: u32 }
 pub fn ticks(recs: &[Rec]) -> u64 { recs.iter().map(|m| (m.hold + m.wait) as u64).sum() }
+/// Выстрелов в записях плана (клавиши lat/rus).
+pub fn shots(recs: &[Rec]) -> usize { recs.iter().filter(|m| m.key == LAT || m.key == RUS).count() }
 
 #[derive(Clone)]
 pub struct Snap { pub low: Box<[u8]>, pub r: [u16; 8], pub f: [u64; Bk::FIELDS] }
@@ -70,6 +72,8 @@ pub struct Core {
     pub start: Snap,
     mine: HashSet<u128>,
     out_memo: HashMap<(usize, bool, Vec<u16>), bool>,
+    /// без оценки (h = 0): полный перебор, которому направление не нужно
+    pub blind: bool,
 }
 
 fn h64<T: Hash>(x: &T, salt: u64) -> u64 { let mut h = std::collections::hash_map::DefaultHasher::new(); salt.hash(&mut h); x.hash(&mut h); h.finish() }
@@ -78,7 +82,7 @@ impl Core {
     pub fn new(roms: Arc<Roms>, p: Params) -> Core {
         let need_all = p.all || p.game == "klad2" || p.game == "klad3";
         let items = if p.all { vec![t::CHEST, t::LIFE] } else { vec![t::CHEST] };
-        let mut b = klad::start(&roms, &p.game, p.level, 1, !p.walk);
+        let mut b = klad::start_all(&roms, &p.game, p.level, 1, !p.walk, p.all);
         for _ in 0..p.lead { b.run(CHUNK); }
         let lives0 = klad::lives(&b);
         let br = klad::of(&b, t::BRICK);
@@ -86,9 +90,9 @@ impl Core {
         let last = klad::levels(&p.game);
         let start = snap_of(&b);
         Core { b, p, roms, last, need_all, items, br, exits, lives0, died: false, lives_tick: lives0, drowned: 0, start,
-            mine: HashSet::new(), out_memo: HashMap::new() }
+            mine: HashSet::new(), out_memo: HashMap::new(), blind: false }
     }
-    pub fn fresh(&self) -> Bk { klad::start(&self.roms, &self.p.game, self.p.level, 1, !self.p.walk) }
+    pub fn fresh(&self) -> Bk { klad::start_all(&self.roms, &self.p.game, self.p.level, 1, !self.p.walk, self.p.all) }
     pub fn reset(&mut self) { self.mine.clear(); }
 
     // ---- машина ----
@@ -108,7 +112,9 @@ impl Core {
     }
     fn press(&mut self, k: u8) { self.b.key(key_code(k)); self.b.key_down = true; }
     fn ty(&self, i: usize) -> u16 { klad::type_at(&self.b, i) }
-    pub fn left_of(&self, b: &Bk) -> usize { self.items.iter().map(|&t| klad::count(b, t)).sum() }
+    /// Клетки предметов, которые ещё нужно взять.
+    pub fn items_of(&self, b: &Bk) -> Vec<usize> { self.items.iter().flat_map(|&tt| klad::of(b, tt)).collect() }
+    pub fn left_of(&self, b: &Bk) -> usize { self.items_of(b).len() }
     pub fn left(&self) -> usize { self.left_of(&self.b) }
     /// Пройден: уровень сменился; на последнем - герой на выходе, а в klad2/klad3 ещё и кладов на карте нет
     /// (иначе игра не засчитывает - ночью 2026-12-22 поиск принял такой финиш на klad2 20).
@@ -275,7 +281,7 @@ impl Core {
         let far = FAR as i64;
         let cell = klad::cells(&self.b);
         let here = klad::hero_at(&self.b);
-        let items: Vec<usize> = self.items.iter().flat_map(|&tt| klad::of(&self.b, tt)).collect();
+        let items: Vec<usize> = self.items_of(&self.b);
         let keys = klad::of(&self.b, t::KEY);
         let goals = if !items.is_empty() { items.clone() } else { self.exits.clone() };
         let near = |d: &[i32], l: &[usize]| l.iter().fold(far, |m, &i| m.min(d[i] as i64));
@@ -307,7 +313,7 @@ impl Core {
     }
     /// Что осталось собрать: клетки кладов, «k», клетки ключей (ячейка архива подцелей).
     fn sig(&self) -> String {
-        let mut v: Vec<String> = self.items.iter().flat_map(|&tt| klad::of(&self.b, tt)).map(|i| i.to_string()).collect();
+        let mut v: Vec<String> = self.items_of(&self.b).into_iter().map(|i| i.to_string()).collect();
         v.push("k".into());
         v.extend(klad::of(&self.b, t::KEY).into_iter().map(|i| i.to_string()));
         v.join(",")
@@ -359,7 +365,7 @@ impl Core {
             if self.dead() { out.push(Child::Dead); continue; }
             let k = self.key();
             if !self.mine.insert(k) { out.push(Child::Dup); continue; }
-            let h = self.est();
+            let h = if self.blind { 0 } else { self.est() };
             out.push(Child::Node(Node { s: self.snap(), act: Some(a), mv: m, key: k, h, info: self.info() }));
         }
         out

@@ -6,7 +6,7 @@
 //   kladbot save файл.json                         - в data/plans, если проходит и короче того, что там есть
 //   kladbot convert [набор]                        - дописать действия (acts) в планы data/plans
 // Корень проекта - BK_ROOT или каталог над rust/; журналы - runs/v2-<набор>-<NN>.log, планы - .json.
-use bkcore::bot::{ticks, Act, Core, Params, Rec, LEAD};
+use bkcore::bot::{shots, ticks, Act, Core, Params, Rec, LEAD};
 use bkcore::klad::{self, Roms};
 use bkcore::plan::{self, acts_from_json, from_records, params_of, to_obj};
 use bkcore::search::{search, shorten, Opts};
@@ -88,15 +88,17 @@ fn load(cx: &Ctx, file: &str) -> (Value, Params, Core, Vec<Act>, Vec<Rec>, Strin
     let acts = rec.get("acts").and_then(acts_from_json).or_else(|| from_records(&mut core, &recs)).unwrap_or_else(|| panic!("{file}: план не из действий ядра"));
     (rec, params, core, acts, recs, set)
 }
-// в data/plans: проходит с нуля и короче того, что там
+// в data/plans: проходит с нуля и лучше того, что там (короче; при той же длине - меньше выстрелов)
 fn save(cx: &Ctx, set: &str, n: u32, core: &Core, acts: &[Act], recs: &[Rec], extra: &[(&str, Value)]) {
     let f = cx.plan_file(set, n);
     if !core.verify(recs) { println!("{set} {n}: не проходит с нуля - не записан"); return; }
     if Path::new(&f).exists() {
         let old = read(&f);
         if old["ok"] == json!(true) && old.get("plan").is_some() {
-            let t = ticks(&to_obj(&old["plan"]));
-            if t <= ticks(recs) { println!("{set} {n}: в data/plans не длиннее ({:.1} с) - не записан", t as f64 / 100.0); return; }
+            // лучше - короче, а при той же длине - меньше выстрелов
+            let o = to_obj(&old["plan"]);
+            let (t, s) = (ticks(&o), shots(&o));
+            if (t, s) <= (ticks(recs), shots(recs)) { println!("{set} {n}: в data/plans не хуже ({:.1} с, выстрелов {s}) - не записан", t as f64 / 100.0); return; }
         }
     }
     plan::save(&f, core, acts, recs, extra);

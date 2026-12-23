@@ -39,9 +39,19 @@ impl St<'_> {
                 self.index.insert(k, self.archive.len() - 1);
                 if e.left < self.min_left {
                     self.min_left = e.left;
-                    let m = format!("ячейка: осталось {}, путь {} записей, герой {}, человечки {}, ячеек {} [{:.0}с]", e.left, e.recs.len(), rc(e.hero),
+                    // какие клады ещё на карте (из sig: клетки кладов до «k») - когда их немного
+                    let items: Vec<String> = e.sig.split(',').take_while(|x| *x != "k").filter_map(|x| x.parse::<i32>().ok()).map(rc).collect();
+                    let which = if !items.is_empty() && items.len() <= 8 { format!(", где: {}", items.join(" ")) } else { String::new() };
+                    let m = format!("ячейка: осталось {}{which}, путь {} записей, герой {}, человечки {}, ячеек {} [{:.0}с]", e.left, e.recs.len(), rc(e.hero),
                         e.foes.map(rc).join(" "), self.archive.len(), self.t0.elapsed().as_secs_f64());
                     self.out.say(&m);
+                    // путь до лучшей ячейки - в файл (BK_BEST): откуда продолжить перебор reach --from
+                    if let Ok(f) = std::env::var("BK_BEST") {
+                        let p = &self.core.p;
+                        let v = serde_json::json!({ "game": p.game, "level": p.level, "speed": 1, "enemies": if p.walk { "walk" } else { "sleep" }, "all": p.all,
+                            "ok": false, "note": m, "plan": crate::plan::to_arr(&e.recs) });
+                        let _ = std::fs::write(&f, v.to_string() + "\n");
+                    }
                 }
                 self.archive.len() - 1
             }

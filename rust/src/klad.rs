@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 pub mod a {
     pub const MAP: usize = 0o14550;
+    pub const MAPS: usize = 0o22100;   // упакованные карты, 352 байта каждая
     pub const HERO: usize = 0o14422;
     pub const E1: usize = 0o14432;
     pub const E2: usize = 0o14442;
@@ -68,12 +69,27 @@ fn sleep_enemies(b: &mut Bk) {
     ww(b, a::AI1, 0o207); ww(b, a::AI2, 0o207);
 }
 // Пройти заставку и правила, чтобы игра началась сразу с нужного уровня (K.start, без учёбы).
-pub fn start(roms: &Roms, game: &str, level: u32, speed: u8, sleep: bool) -> Bk {
+/// Недостижимые клады (Klad.UNREACHABLE в src/klad.js - одна строка JSON, общая с JS): уровень -> клетки.
+pub fn unreachable(game: &str) -> Vec<(u32, Vec<usize>)> {
+    let line = include_str!("../../src/klad.js").lines().find(|l| l.starts_with("const UNREACHABLE = ")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(line["const UNREACHABLE = ".len()..].trim_end_matches(';')).unwrap();
+    v[game].as_object().map_or(vec![], |m| m.iter().map(|(n, cells)| (n.parse().unwrap(),
+        cells.as_array().unwrap().iter().map(|rc| rc[0].as_u64().unwrap() as usize * 32 + rc[1].as_u64().unwrap() as usize).collect())).collect())
+}
+/// «Все клады»: недостижимые убираем из упакованной карты, пока уровень не развёрнут.
+fn drop_unreachable(b: &mut Bk, game: &str) {
+    for (n, cells) in unreachable(game) {
+        for i in cells { let at = a::MAPS + (n as usize - 1) * 352 + (i >> 1); b.mem[at] &= if i & 1 == 1 { 0x0f } else { 0xf0 }; }
+    }
+}
+pub fn start(roms: &Roms, game: &str, level: u32, speed: u8, sleep: bool) -> Bk { start_all(roms, game, level, speed, sleep, false) }
+pub fn start_all(roms: &Roms, game: &str, level: u32, speed: u8, sleep: bool, all: bool) -> Bk {
     let mut b = Bk::boot(&roms.monitor, &roms.games[game]);
     let sec10 = |b: &mut Bk, tenths: u64| b.run(CPU_HZ * tenths / 10);
     let press = |b: &mut Bk, code: u8| { b.key(code); b.key_down = true; b.run(CPU_HZ / 10); b.key_down = false; };
     sec10(&mut b, 30); press(&mut b, key::ENTER); sec10(&mut b, 15);
     if sleep { sleep_enemies(&mut b); }
+    if all { drop_unreachable(&mut b, game); }
     press(&mut b, 48 + speed); sec10(&mut b, 10);
     if sleep || level != 1 { jump(&mut b, level); }
     b

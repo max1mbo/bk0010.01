@@ -234,7 +234,7 @@ pub fn shorten(roms: &Arc<Roms>, params: &Params, acts: &[Act], o: &Opts) -> Opt
     let mut core = Core::new(roms.clone(), params.clone());
     let mut cur = acts.to_vec();
     let recs = core.exec(&cur)?;
-    let mut best_t = ticks(&recs);
+    let mut best = (ticks(&recs), cur.iter().filter(|a| a.is_shot()).count());
     let mut pl = Pool::new(roms, params, o.nw.unwrap_or(12));
     let (win, t0) = (12usize, Instant::now());
     let mut changed = true;
@@ -250,10 +250,12 @@ pub fn shorten(roms: &Arc<Roms>, params: &Params, acts: &[Act], o: &Opts) -> Opt
             let mut res = vec![None; batch.len()];
             for _ in 0..batch.len() { if let Out::Exec(id, r) = pl.recv() { res[id] = r; } }
             let mut bi: Option<usize> = None;
-            for (j, t) in res.iter().enumerate() { if let Some(t) = *t { if t < best_t && bi.is_none_or(|b| t < res[b].unwrap()) { bi = Some(j); } } }
+            // лучше - короче по тактам, а при той же длине - меньше выстрелов (выстрел, после которого всё равно ждать, не нужен)
+            let key = |j: usize| res[j].map(|t| (t, batch[j].iter().filter(|a| a.is_shot()).count()));
+            for j in 0..res.len() { if let Some(k) = key(j) { if k < best && bi.is_none_or(|b| k < key(b).unwrap()) { bi = Some(j); } } }
             if let Some(b) = bi {
-                cur = batch.swap_remove(b); best_t = res[b].unwrap(); changed = true; i = i.min(cur.len() as i64 - 1);
-                if !o.quiet { println!("  проход {pass}: действий {}, {:.1} с, выстрелов {} [{:.0} с]", cur.len(), best_t as f64 / 100.0, cur.iter().filter(|a| a.is_shot()).count(), t0.elapsed().as_secs_f64()); }
+                best = key(b).unwrap(); cur = batch.swap_remove(b); changed = true; i = i.min(cur.len() as i64 - 1);
+                if !o.quiet { println!("  проход {pass}: действий {}, {:.1} с, выстрелов {} [{:.0} с]", cur.len(), best.0 as f64 / 100.0, best.1, t0.elapsed().as_secs_f64()); }
             } else { i = lo - 1; }
         }
         pass += 1;
