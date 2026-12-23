@@ -80,3 +80,12 @@ test('новые лабиринты 4: запор у выхода убран, о
   const l5 = fix => map(K.start(roms, 'klad1b', { level: 5, speed: 1, sleep: true, fix }));
   assert.deepStrictEqual(l5(true), l5(false));
 });
+
+// «Новые лабиринты» 7 сломан в оригинале (лестница в воду, клад над водой - зал не дорисован): на его месте
+// 7-й зал исходного «Клада» (Klad.LEVELS - упакованная карта целиком), во всех режимах.
+test('новые лабиринты 7 = седьмой зал исходного «Клада»', () => {
+  const map = b => Array.from({ length: 22 * 32 }, (_, i) => b.mem[K.A.MAP + i * 2]);
+  for (const sleep of [true, false]) assert.deepStrictEqual(map(K.start(roms, 'klad1b', { level: 7, speed: 1, sleep })), map(K.start(roms, 'klad1', { level: 7, speed: 1, sleep })));
+  const l8 = fix => map(K.start(roms, 'klad1b', { level: 8, speed: 1, sleep: true, fix }));
+  assert.deepStrictEqual(l8(true), l8(false));
+});

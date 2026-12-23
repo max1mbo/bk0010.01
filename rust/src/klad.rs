@@ -81,6 +81,17 @@ fn table(name: &str, game: &str) -> Vec<(u32, Vec<usize>)> {
 pub fn unreachable(game: &str) -> Vec<(u32, Vec<usize>)> { table("UNREACHABLE", game) }
 /// Поправки карт (Klad.MAPFIX) - во всех режимах.
 pub fn mapfix(game: &str) -> Vec<(u32, Vec<usize>)> { table("MAPFIX", game) }
+/// Уровни, заменённые целиком (Klad.LEVELS): уровень -> упакованная карта (352 байта).
+pub fn levels_swap(game: &str) -> Vec<(u32, Vec<u8>)> {
+    let pre = "const LEVELS = ";
+    let line = include_str!("../../src/klad.js").lines().find(|l| l.starts_with(pre)).unwrap();
+    let v: serde_json::Value = serde_json::from_str(line[pre.len()..].trim_end_matches(';')).unwrap();
+    v[game].as_object().map_or(vec![], |m| m.iter().map(|(n, h)| { let h = h.as_str().unwrap();
+        (n.parse().unwrap(), (0..h.len() / 2).map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap()).collect()) }).collect())
+}
+fn put_levels(b: &mut Bk, game: &str) {
+    for (n, bytes) in levels_swap(game) { let at = a::MAPS + (n as usize - 1) * 352; b.mem[at..at + bytes.len()].copy_from_slice(&bytes); }
+}
 /// Клетки пустые в упакованной карте, пока уровень не развёрнут.
 fn clear_cells(b: &mut Bk, t: Vec<(u32, Vec<usize>)>) {
     for (n, cells) in t {
@@ -94,6 +105,7 @@ pub fn start_all(roms: &Roms, game: &str, level: u32, speed: u8, sleep: bool, al
     let press = |b: &mut Bk, code: u8| { b.key(code); b.key_down = true; b.run(CPU_HZ / 10); b.key_down = false; };
     sec10(&mut b, 30); press(&mut b, key::ENTER); sec10(&mut b, 15);
     if sleep { sleep_enemies(&mut b); }
+    put_levels(&mut b, game);
     clear_cells(&mut b, mapfix(game));
     if all { clear_cells(&mut b, unreachable(game)); }
     press(&mut b, 48 + speed); sec10(&mut b, 10);
