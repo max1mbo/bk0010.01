@@ -46,6 +46,10 @@ fn main() {
     let beam_h = a.iter().any(|x| x == "--beam-h");
     // --need-path: цель --foe засчитывается, только если модель видит путь дальше (h < 500)
     let need_path = a.iter().any(|x| x == "--need-path");
+    // --immure: цель --foe - человечек в области и замурован (klad::pocket <= 2: дыра, через которую вошёл, заросла)
+    let immure = a.iter().any(|x| x == "--immure");
+    // --foe-stay: человечки (замурованные) не должны покидать свои клетки на старте - иначе ветка отброшена
+    let foe_stay = a.iter().any(|x| x == "--foe-stay");
     let clock = a.iter().any(|x| x == "--clock");
     let lead_h = a.iter().any(|x| x == "--lead");
     // --foe-not "r1-r2,c1-c2": человечек сюда попадать не должен (такие состояния отбрасываем)
@@ -89,6 +93,7 @@ fn main() {
     let root_snap = cores[0].snap();
     let rc = |i: i32| format!("({},{})", i >> 5, i & 31);
     let hero0 = klad::hero_at(&cores[0].b);
+    let foes0 = cores[0].info().foes;
     println!("{set} {level}: старт - герой {}, кладов {}, цель {} {}, область ряды {}-{} столбцы {}-{}{}", rc(hero0), cores[0].left(),
         goals.iter().map(|&g| rc(g)).collect::<Vec<_>>().join(" "), cells.iter().map(|&g| format!("герой{}", rc(g))).collect::<Vec<_>>().join(" "), rows.0, rows.1, cols.0, cols.1, if timing { ", с фазой героя" } else { "" });
 
@@ -157,6 +162,7 @@ fn main() {
                 Child::Dup => {}
                 Child::Node(nd) => {
                     if !inside(nd.info.hero) { out += 1; continue; }
+                    if foe_stay && nd.info.foes != foes0 { out += 1; continue; }
                     if let Some(((r1, r2), (c1, c2))) = foe_not {
                         if nd.info.foes.iter().any(|&f| f >= 0 && (r1..=r2).contains(&(f >> 5)) && (c1..=c2).contains(&(f & 31))) { out += 1; continue; }
                     }
@@ -169,10 +175,11 @@ fn main() {
                     let id = tree.len() as u32 - 1;
                     if let Some(g) = taken(&nd.info.sig) { found = Some((id, format!("взят {}", rc(g)))); break; }
                     if let Some(((r1, r2), (c1, c2))) = foe_box {
-                        let inb = |f: i32| f >= 0 && (r1..=r2).contains(&(f >> 5)) && (c1..=c2).contains(&(f & 31));
+                        let ty: Vec<u16> = if immure { (0..klad::N).map(|i| nd.s.low[klad::a::MAP + 2 * i] as u16).collect() } else { vec![] };
+                        let inb = |f: i32| f >= 0 && (r1..=r2).contains(&(f >> 5)) && (c1..=c2).contains(&(f & 31)) && (!immure || klad::immured(&ty, f));
                         let hr = nd.info.hero >> 5;
                         if hr >= hero_rows.0 && hr <= hero_rows.1 && (!need_path || nd.h < 500) && nd.info.foes.iter().enumerate().all(|(j, &f)| foe_id.is_some_and(|k| k != j) || inb(f)) {
-                            found = Some((id, format!("человечки в {} {}", rc(nd.info.foes[0]), rc(nd.info.foes[1])))); break;
+                            found = Some((id, format!("человечки {}в {} {}", if immure { "замурованы " } else { "" }, rc(nd.info.foes[0]), rc(nd.info.foes[1])))); break;
                         }
                     }
                     if cells.contains(&nd.info.hero) { found = Some((id, format!("герой в {}", rc(nd.info.hero)))); break; }

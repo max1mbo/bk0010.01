@@ -114,6 +114,22 @@ pub fn hero_at(b: &Bk) -> i32 { (w(b, a::HERO) as i32 - a::MAP as i32) >> 1 }
 pub fn word_at(b: &Bk, i: i32) -> u16 { w(b, (a::MAP as i32 + 2 * i) as usize) }
 pub fn type_i(b: &Bk, i: i32) -> u16 { b.mem[(a::MAP as i32 + 2 * i) as usize] as u16 }
 /// Клетка из массива cells; вне его - 0 (в JS undefined & x == 0).
+/// Сколько клеток (не больше cap) открыто человечку из f: влево, вправо, вниз - в любую не стену и не кирпич,
+/// вверх - только с лестницы; прожжённое и зарастающее проходимо. 1-2 - замурован.
+pub fn pocket(ty: &[u16], f: i32, cap: usize) -> usize {
+    let ok = |i: i32| (0..N as i32).contains(&i) && ty[i as usize] != t::WALL && ty[i as usize] != t::BRICK;
+    if !ok(f) { return 0; }
+    let (mut seen, mut st) = (vec![f], vec![f]);
+    while let Some(i) = st.pop() {
+        let (c, up) = (i & 31, ty[i as usize] == t::LADDER);
+        for (j, go) in [(i - 1, c > 0), (i + 1, c < 31), (i + 32, true), (i - 32, up)] {
+            if go && ok(j) && !seen.contains(&j) { seen.push(j); st.push(j); if seen.len() > cap { return seen.len(); } }
+        }
+    }
+    seen.len()
+}
+/// Замурован: из своей клетки (не кирпича) человечку открыто 1-2 клетки.
+pub fn immured(ty: &[u16], f: i32) -> bool { (1..=2).contains(&pocket(ty, f, 4)) }
 #[inline] pub fn cell(c: &[u16; N], i: i32) -> u16 { if i >= 0 && (i as usize) < N { c[i as usize] } else { 0 } }
 pub fn cells(b: &Bk) -> [u16; N] { let mut c = [0u16; N]; for (i, x) in c.iter_mut().enumerate() { *x = w(b, a::MAP + 2 * i); } c }
 /// Падает, как решает сама игра: нет опоры, или уже падал (состояние 8) и клетка сквозная.
