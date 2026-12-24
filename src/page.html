@@ -164,7 +164,40 @@ function describe() {
     : kid ? L(`${gt(save.game)} · уровень <b>${save.level}</b> из ${GAMES[save.game].levels}`, `${gt(save.game)} · level <b>${save.level}</b> of ${GAMES[save.game].levels}`)
     : mode === 'classic' ? L('Оригинал 1987 года: <kbd>Enter</kbd>, скорость <kbd>1-4</kbd>, стрелки, огонь <kbd>Z</kbd> <kbd>X</kbd>', 'The 1987 original: <kbd>Enter</kbd>, speed <kbd>1-4</kbd>, arrows, fire <kbd>Z</kbd> <kbd>X</kbd>')
     : L('Стрелки или <kbd>I J K L</kbd> - ходить, <kbd>пробел</kbd> - стрелять, <kbd>G</kbd> - старая и новая картинка', 'Arrows or <kbd>I J K L</kbd> - move, <kbd>space</kbd> - shoot, <kbd>G</kbd> - old and new graphics');
+  mark();
 }
+
+// ---- адрес: #play/игра/уровень/человечки, #watch, #watch/набор/уровень, #levels, #classic; пусто - заставка ----
+// Ссылку можно передать: откроется то же место. Новый режим или набор - шаг в истории («Назад»), уровень внутри - замена.
+function route() {
+  if (mode === 'watch') return `#watch/${watch.set}/${watch.level}`;
+  if (mode === 'kid') return `#play/${save.game}/${save.level}/${save.enemies}`;
+  if (mode === 'classic') return '#classic';
+  if (!$('watchMenu').hidden) return '#watch';
+  if (!$('levels').hidden) return '#levels';
+  return '';
+}
+let routing = false;
+function mark() {
+  const h = route(); if (h === location.hash) return;
+  const kind = x => x.split('/').slice(0, 2).join('/'), u = location.pathname + location.search + h;
+  try { if (routing || kind(h) === kind(location.hash)) history.replaceState(null, '', u); else history.pushState(null, '', u); } catch { /* file:// и т. п. */ }
+}
+function follow(h) {
+  routing = true;
+  try {
+    const [k, a, b, c] = decodeURIComponent(h.replace(/^#/, '')).split('/');
+    if (k === 'play' && GAMES[a]) {
+      save.game = a; save.level = Math.max(1, Math.min(GAMES[a].levels, +b || 1));
+      if (['sleep', 'walk', 'smart'].includes(c)) save.enemies = c;
+      store(); boot('kid');
+    } else if (k === 'watch' && PLANS[a]) watch.choose(a, +b || 0);
+    else if (k === 'watch' || k === 'levels') { if (mode !== 'title') boot('title'); $('watchMenu').hidden = $('levels').hidden = true; $(k === 'watch' ? 'watch' : 'openLevels').onclick(); }
+    else if (k === 'classic') boot('classic');
+    else boot('title');
+  } finally { routing = false; }
+}
+addEventListener('hashchange', () => follow(location.hash));
 function message(title, text, btn, then) {
   paused = true; input.clear(); $('msg').hidden = false;
   $('msg').querySelector('h2').textContent = title; $('msg').querySelector('p').textContent = text;
@@ -317,10 +350,10 @@ $('watch').onclick = () => {
     }
     row.append(t, nums); return row;
   }));
-  $('watchMenu').hidden = false; $('sets').querySelector('button:not(:disabled)')?.focus();
+  $('watchMenu').hidden = false; $('sets').querySelector('button:not(:disabled)')?.focus(); mark();
 };
 $('closeWatch').onclick = closeWatch;
-function closeWatch() { $('watchMenu').hidden = true; $('watch').focus(); }
+function closeWatch() { $('watchMenu').hidden = true; $('watch').focus(); mark(); }
 $('toMenu').onclick = () => boot('title');
 $('wPause').onclick = e => { watch.pause(); e.currentTarget.blur(); };
 $('wNext').onclick = e => { watch.skip(); e.currentTarget.blur(); };
@@ -330,7 +363,7 @@ $('hint').onclick = e => { save.hint = !save.hint; store(); describe(); e.curren
 $('hdBtn').onclick = e => { save.hd = !save.hd; hdUntil = performance.now() + 900; store(); describe(); e.currentTarget.blur(); };
 $('sound').onclick = e => { save.sound = !save.sound; store(); describe(); audio.wake(); e.currentTarget.blur(); };
 $('closeLevels').onclick = closeLevels;
-function closeLevels() { $('levels').hidden = true; $('openLevels').focus(); }
+function closeLevels() { $('levels').hidden = true; $('openLevels').focus(); mark(); }
 function drawOpts() {
   document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('button').forEach(b =>
     b.setAttribute('aria-pressed', JSON.stringify(save[g.dataset.opt]) === b.dataset.v)));
@@ -350,7 +383,7 @@ $('openLevels').onclick = () => {
     }
     const t = document.createElement('span'); t.textContent = gt(id); row.append(t, nums); return row;
   }));
-  drawOpts(); $('levels').hidden = false;
+  drawOpts(); $('levels').hidden = false; mark();
 };
 
 // язык сменился: строка внизу и открытые списки - заново
@@ -414,7 +447,8 @@ function tick(t) {
   }
   draw(t); requestAnimationFrame(tick);
 }
-boot(GAMES[WANT.get('set')] ? 'kid' : 'title'); requestAnimationFrame(tick);
+if (GAMES[WANT.get('set')]) boot('kid'); else follow(location.hash);
+requestAnimationFrame(tick);
 </script>
 </body>
 </html>
