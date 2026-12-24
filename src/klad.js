@@ -17,7 +17,7 @@ const A = {
   GOAL1: 0o2400, GOAL2: 0o2402,
 };
 const T = { empty: 0, exit: 1, chest: 4, life: 5, key: 6, bridge: 7, ladder: 8, door: 10, wall: 11, brick: 12, water: 13, deep: 14 };
-const CH = { ' ': 0, E: 1, $: 4, L: 5, K: 6, '-': 7, H: 8, D: 10, '#': 11, '%': 12, '~': 13, w: 14 };
+const CH = { ' ': 0, E: 1, $: 4, L: 5, K: 6, '-': 7, H: 8, O: 9, D: 10, '#': 11, '%': 12, '~': 13, w: 14 };   // O - открытая дверь
 
 // P - герой, M и N - человечки. По 22 строки, 32 столбца.
 const LESSONS = [
@@ -135,7 +135,7 @@ function installMap(bk, n, rows) {
     if (row.length !== 32) throw new Error(`Карта ${n + 1}, строка ${r}: длина ${row.length}`);
     [...row].forEach((ch, c) => {
       if (ch === 'P') hero = [r, c]; else if (ch === 'M') enemy[0] = [r, c]; else if (ch === 'N') enemy[1] = [r, c];
-      if (ch === 'D') doors.push([r, c]);
+      if (ch === 'D' || ch === 'O') doors.push([r, c]);
       cells.push(CH[ch] ?? 0);
     });
   });
@@ -187,11 +187,13 @@ function clearCells(bk, id, table) {
 }
 
 // Пройти заставку и правила, чтобы игра началась сразу с нужного уровня; all - режим «все клады».
-function start(roms, id, { level = 1, speed = 4, sleep = false, all = false, fix = true } = {}) {
+// maps: { уровень: строки карты как в LESSONS } - свои залы на месте уровней (installMap).
+function start(roms, id, { level = 1, speed = 4, sleep = false, all = false, fix = true, maps = {} } = {}) {
   const bk = BK.boot(roms.monitor, roms[GAMES[id].rom]), sec = s => bk.run(BK.CPU_HZ * s);
   const press = (code) => { bk.key(code); bk.keyDown = true; sec(0.1); bk.keyDown = false; };
   sec(3); press(BK.KEY.enter); sec(1.5);
   if (id === 'school') installLessons(bk);
+  for (const [n, rows] of Object.entries(maps)) installMap(bk, n - 1, rows);
   if (id === 'school' || sleep) sleepEnemies(bk);
   if (fix) { putLevels(bk, id); clearCells(bk, id, MAPFIX); }
   if (all) clearCells(bk, id, UNREACHABLE);
