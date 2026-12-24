@@ -112,7 +112,7 @@ pub fn start_all(roms: &Roms, game: &str, level: u32, speed: u8, sleep: bool, al
     if sleep || level != 1 { jump(&mut b, level); }
     b
 }
-fn jump(b: &mut Bk, level: u32) {
+pub fn jump(b: &mut Bk, level: u32) {
     ww(b, a::REC, (a::REC0 as i64 + (level as i64 - 2) * 20) as u16);
     let want = (a::REC0 + (level as usize - 1) * 20) as u16;
     b.key_down = true;

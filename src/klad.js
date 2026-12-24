@@ -163,6 +163,12 @@ function installMap(bk, n, rows) {
   if (cells.length !== 704 || !hero) throw new Error('Карта ' + (n + 1));
   installLevel(bk, n, { cells, hero, foes: foes.filter(Boolean), doors }, false);
 }
+// Зал n (с 1) из загруженной игры в формате набора - открыть исходный уровень в редакторе.
+function readLevel(bk, n) {
+  const rec = A.REC0 + (n - 1) * 20, at = k => { const p = w(bk, rec + k), i = (p - A.MAP) >> 1; return p > A.MAP && i < 704 ? [i >> 5, i & 31] : null; };
+  const map = Array.from({ length: 352 }, (_, i) => bk.mem[A.MAPS + (n - 1) * 352 + i].toString(16).padStart(2, '0')).join('');
+  return { map, hero: at(8), foes: [at(12), at(16)].filter(Boolean), doors: [at(4), at(6)].filter(Boolean) };
+}
 // Свой набор (docs/editor.md): { id, title, author, engine, levels: [{ map, hero, foes, doors }] } - пункт в выборе игры.
 function addSet(set) {
   if (!set || typeof set.id !== 'string' || !GAMES[set.engine] || GAMES[set.engine].set || !Array.isArray(set.levels) || !(set.levels.length >= 1 && set.levels.length <= 20)) throw new Error('набор');
@@ -253,6 +259,6 @@ function find(bk, type) {
   for (let i = 0; i < 704; i++) if (bk.mem[A.MAP + i * 2] === type) out.push([i >> 5, i & 31]);
   return out;
 }
-const Klad = { A, T, GAMES, LESSONS, UNREACHABLE, MAPFIX, LEVELS, start, jump, level, lives, setLives, hero, find, canClimb, installMap, installLevel, packMap, unpackMap, addSet, quietKeys };
+const Klad = { A, T, GAMES, LESSONS, UNREACHABLE, MAPFIX, LEVELS, start, jump, level, lives, setLives, hero, find, canClimb, installMap, installLevel, packMap, unpackMap, addSet, readLevel, quietKeys };
 if (typeof module !== 'undefined') module.exports = Klad; else root.Klad = Klad;
 })(this);

@@ -97,6 +97,15 @@ function init(bytes) {
     W.bk_dealloc(p, rom.length || 1); W.bk_dealloc(q, game.length || 1); grew();
     return new BK(null, h);
   };
+  // Редактор лабиринтов: снимок «Клада» (rom - монитор, game - klad1.bin) и проверка зала (объект из набора).
+  BK.maze = {
+    base(rom, game) { const p = copyIn(rom), q = copyIn(game), h = W.mz_base(p, rom.length, q, game.length); W.bk_dealloc(p, rom.length || 1); W.bk_dealloc(q, game.length || 1); grew(); return h; },
+    check(base, level) {
+      const bytes = new TextEncoder().encode(JSON.stringify(level)), p = copyIn(bytes);
+      const n = W.mz_check(base, p, bytes.length); W.bk_dealloc(p, bytes.length || 1); grew();
+      return JSON.parse(new TextDecoder().decode(new Uint8Array(buf, W.mz_out(), n)));
+    },
+  };
   return BK;
 }
 

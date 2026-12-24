@@ -82,3 +82,27 @@ pub extern "C" fn bk_rb(h: *mut Bk, a: u32) -> i32 { m!(h).rb(a as u16).map_or(-
 pub extern "C" fn bk_ww(h: *mut Bk, a: u32, v: u32) -> i32 { m!(h).ww(a as u16, v as u16).map_or(-1, |_| 0) }
 #[no_mangle]
 pub extern "C" fn bk_wb(h: *mut Bk, a: u32, v: u32) -> i32 { m!(h).wb(a as u16, v as u16).map_or(-1, |_| 0) }
+
+// Редактор лабиринтов (docs/editor.md): снимок «Клада» для проверок и проверка зала - JSON внутрь, JSON наружу.
+thread_local! { static MZ_OUT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) }; }
+/// # Safety
+/// Указатели на байты ПЗУ монитора и игры klad1 длиной rl и gl.
+#[no_mangle]
+pub unsafe extern "C" fn mz_base(rom: *const u8, rl: usize, game: *const u8, gl: usize) -> *mut Bk {
+    let roms = crate::klad::Roms { monitor: std::slice::from_raw_parts(rom, rl).to_vec(),
+        games: [("klad1".to_string(), std::slice::from_raw_parts(game, gl).to_vec())].into_iter().collect() };
+    Box::into_raw(Box::new(crate::maze::base(&roms)))
+}
+/// Проверка зала (JSON зала из набора длиной len); возвращает длину ответа, сам ответ - mz_out.
+/// # Safety
+/// base - от mz_base; p - байты JSON.
+#[no_mangle]
+pub unsafe extern "C" fn mz_check(base: *mut Bk, p: *const u8, len: usize) -> usize {
+    let s = String::from_utf8_lossy(std::slice::from_raw_parts(p, len));
+    let out = crate::maze::check_json(&*base, &s).into_bytes();
+    let n = out.len();
+    MZ_OUT.with(|o| *o.borrow_mut() = out);
+    n
+}
+#[no_mangle]
+pub extern "C" fn mz_out() -> *const u8 { MZ_OUT.with(|o| o.borrow().as_ptr()) }

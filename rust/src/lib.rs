@@ -6,6 +6,7 @@
 
 pub mod ffi;
 pub mod klad;
+pub mod maze;
 pub mod bot;
 pub mod plan;
 pub mod search;
