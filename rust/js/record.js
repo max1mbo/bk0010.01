@@ -4,7 +4,7 @@
 // node rust/js/record.js <каталог> [набор-уровень ...]
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '../..');
-const BK = require(`${ROOT}/src/bk.js`), K = require(`${ROOT}/src/klad.js`), Bot = require(`${ROOT}/src/klad-bot.js`);
+const BK = require(`${ROOT}/src/bk.js`), K = require(`${ROOT}/src/klad.js`);
 const rom = f => fs.readFileSync(`${ROOT}/roms/${f}`);
 const roms = { monitor: rom('monitor.rom'), klad1: rom('klad1.bin'), klad1b: rom('klad1b.bin'), klad2: rom('klad2.bin'), klad3: rom('klad3.bin') };
 const PLANS = JSON.parse(fs.readFileSync(`${ROOT}/src/klad-plans.json`, 'utf8'));
@@ -61,7 +61,12 @@ for (const [set, plans] of Object.entries(PLANS)) for (const [lv, plan] of Objec
   const b = K.start(roms, game, { level, speed: 1, sleep: mod !== 'walk' && mod !== 'allwalk' });
   fs.writeFileSync(`${dir}/${name}.state`, dump(b));
   const fin = recorder(b);
-  Bot.replay(b, plan.map(([k, hold, wait]) => ({ key: MOVES[k], hold, wait })));
+  for (const [k, hold, wait] of plan) {
+    if (k) { b.key(BK.KEY[MOVES[k]]); b.keyDown = true; }
+    for (let i = 0; i < hold; i++) b.run(30000);
+    b.keyDown = false;
+    for (let i = 0; i < wait; i++) b.run(30000);
+  }
   fs.writeFileSync(`${dir}/${name}.ops`, fin());
   n++;
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Бот v2 для «Клада» на Rust (как bot/cli.js). Набор - игра и вариант: klad1 (человечки спят), klad1-walk (ходят),
+// Бот для «Клада». Набор - игра и вариант: klad1 (человечки спят), klad1-walk (ходят),
 // klad1-all (все клады), klad1-allwalk (все клады, человечки ходят); так же klad1b, klad2, klad3.
 //   kladbot solve набор уровень [--nw 12] [--max 2000000] [--sec 1800] [--mode bfws|astar] [--guide auto|файл] [--stages [--sub 30000]] [--shorten] [--save]
 //   kladbot shorten файл.json [--nw 12] [--save]   - укоротить план
@@ -8,7 +8,7 @@
 // Корень проекта - BK_ROOT или каталог над rust/; журналы - runs/v2-<набор>-<NN>.log, планы - .json.
 use bkcore::bot::{shots, ticks, Act, Core, Params, Rec, LEAD};
 use bkcore::klad::{self, Roms};
-use bkcore::plan::{self, acts_from_json, from_records, params_of, to_obj};
+use bkcore::plan::{self, acts_from_json, from_records, guide_acts, guide_lead, guide_track, to_obj};
 use bkcore::search::{search, shorten, Opts};
 use bkcore::stages::stages;
 use serde_json::{json, Value};
@@ -52,21 +52,6 @@ impl O {
     fn num<T: std::str::FromStr>(&self, k: &str) -> Option<T> { self.get(k).and_then(|v| v.parse().ok()) }
 }
 
-// подсказка: план -> действия (acts или подбор по записям в его режиме)
-fn guide_acts(cx: &Ctx, rec: &Value) -> Option<Vec<Act>> {
-    if let Some(a) = rec.get("acts").and_then(acts_from_json) { return Some(a); }
-    let mut core = Core::new(cx.roms.clone(), params_of(rec, None));
-    from_records(&mut core, &to_obj(&rec["plan"]))
-}
-fn guide_lead(rec: &Value, walk: bool) -> Option<u32> { ((rec["enemies"].as_str() == Some("walk")) == walk).then(|| to_obj(&rec["plan"])[0].wait) }
-fn guide_track(cx: &Ctx, rec: &Value, all: bool) -> (Vec<Act>, Vec<(i32, String)>) {
-    let acts = guide_acts(cx, rec).unwrap();
-    let mut core = Core::new(cx.roms.clone(), params_of(rec, Some(all)));
-    let s = core.start.clone();
-    core.load(&s);
-    let track = acts.iter().map(|&a| { core.run(a); let c = core.node(); (c.info.hero, c.info.sig) }).collect();
-    (acts, track)
-}
 fn guide_for(cx: &Ctx, game: &str, m: &str, n: u32, arg: &str) -> Option<(String, Vec<Act>, Value)> {
     let order: &[&str] = match m { "allwalk" => &["all", "walk", "sleep"], "all" => &["allwalk", "sleep"], "walk" => &["allwalk", "sleep"], _ => &["all", "walk"] };
     let files: Vec<String> = if arg != "true" && arg != "auto" { vec![arg.into()] } else { order.iter().map(|x| cx.plan_file(&format!("{game}-{x}"), n)).collect() };
@@ -74,7 +59,7 @@ fn guide_for(cx: &Ctx, game: &str, m: &str, n: u32, arg: &str) -> Option<(String
         if !Path::new(&f).exists() { continue; }
         let r = read(&f);
         if r["ok"] != json!(true) || r.get("plan").is_none() { continue; }
-        if let Some(acts) = guide_acts(cx, &r) { return Some((f, acts, r)); }
+        if let Some(acts) = guide_acts(&cx.roms, &r) { return Some((f, acts, r)); }
     }
     None
 }
@@ -129,7 +114,7 @@ fn main() {
             let mut so = Opts { mode: o.get("mode").map(String::from), nw: o.num("nw"), maxn: o.num("max"), sec: o.num("sec"), sub: o.num("sub"),
                 hits: o.num("hits"), repair: o.num("repair"), log: Some(format!("{base}.log")), best: Some(format!("{base}.best.json")), ..Default::default() };
             if let Some((_, acts, rec)) = &guide {
-                if stg { let (a, t) = guide_track(&cx, rec, s.all); so.guide = Some(a); so.track = Some(t); } else { so.guide = Some(acts.clone()); }
+                if stg { let (a, t) = guide_track(&cx.roms, rec, s.all); so.guide = Some(a); so.track = Some(t); } else { so.guide = Some(acts.clone()); }
             }
             let method = format!("v2-rs-{}", if stg { "stages".to_string() } else { so.mode.clone().unwrap_or("bfws".into()) });
             let (ok, nn, mut acts, mut recs, mut core) = if stg {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Поиск v2 (bot/search.js, bot/pool.js, bot/shorten.js): пул потоков вместо процессов - у каждого своё ядро,
+// Поиск и укорачиватель: пул потоков - у каждого своё ядро,
 // снимок уходит в поток без сериализации. Ведущий держит кучу и виденные ключи; порядок BFWS - новизна w среди
 // узлов с той же оценкой h, потом h, потом шаги; mode astar - f = шаги + W*h.
 use crate::bot::{ticks, Act, Child, Core, Node, Params, Rec, Snap};
@@ -64,7 +64,7 @@ impl Drop for Pool {
     fn drop(&mut self) { self.tx = None; while self.busy > 0 { let _ = self.rx.recv(); self.busy -= 1; } for h in self.hs.drain(..) { let _ = h.join(); } }
 }
 
-// ---- куча по f (как в bot/search.js: тот же порядок при равных f) ----
+// ---- куча по f (при равных f - порядок вставки) ----
 #[derive(Default)]
 pub struct Heap { h: Vec<(f64, usize)> }
 impl Heap {

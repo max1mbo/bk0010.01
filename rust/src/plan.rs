@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// План v2 (bot/plan.js): действия ядра, записи [клавиша, держать, ждать], файлы data/plans.
+// План бота: действия ядра, записи [клавиша, держать, ждать], файлы data/plans.
 use crate::bot::{key_of, Act, Core, Params, Rec, KEYS, LAT, RUS, LEFT, RIGHT, DOWN};
 use serde_json::{json, Value};
 
@@ -88,4 +88,23 @@ pub fn save(file: &str, core: &Core, acts: &[Act], recs: &[Rec], extra: &[(&str,
     let v = Value::Object(rec);
     std::fs::write(file, v.to_string() + "\n").unwrap();
     v
+}
+
+// ---- подсказка: чужой план как действия этого ядра ----
+/// План -> действия: acts из файла или подбор по записям в его режиме.
+pub fn guide_acts(roms: &std::sync::Arc<crate::klad::Roms>, rec: &Value) -> Option<Vec<Act>> {
+    if let Some(a) = rec.get("acts").and_then(acts_from_json) { return Some(a); }
+    let mut core = Core::new(roms.clone(), params_of(rec, None));
+    from_records(&mut core, &to_obj(&rec["plan"]))
+}
+/// Пауза перед планом - если режим человечков тот же (иначе старт другой).
+pub fn guide_lead(rec: &Value, walk: bool) -> Option<u32> { ((rec["enemies"].as_str() == Some("walk")) == walk).then(|| to_obj(&rec["plan"])[0].wait) }
+/// Маршрут подсказки: после каждого действия - клетка героя и что осталось.
+pub fn guide_track(roms: &std::sync::Arc<crate::klad::Roms>, rec: &Value, all: bool) -> (Vec<Act>, Vec<(i32, String)>) {
+    let acts = guide_acts(roms, rec).unwrap();
+    let mut core = Core::new(roms.clone(), params_of(rec, Some(all)));
+    let s = core.start.clone();
+    core.load(&s);
+    let track = acts.iter().map(|&a| { core.run(a); let c = core.node(); (c.info.hero, c.info.sig) }).collect();
+    (acts, track)
 }

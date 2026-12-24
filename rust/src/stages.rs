@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// «Клад за кладом» (bot/stages.js): подцели с архивом и откатом, как SIW + Go-Explore; старты с паузой;
+// «Клад за кладом»: подцели с архивом и откатом, как SIW + Go-Explore; старты с паузой;
 // подсказка (чужой план) с починкой: где её действие губит героя, короткий поиск возвращает на маршрут дальше.
 use crate::bot::{ticks, Act, Child, Core, Node, Params, Rec, Snap};
 use crate::klad::Roms;
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 fn area(i: i32) -> String { if i < 0 { "x".into() } else { format!("{}{}", i >> 8, (i & 31) >> 3) } }
-fn cell_key(sig: &str, foes: &[i32; 2]) -> String { format!("{sig}|{}{}", area(foes[0]), area(foes[1])) }
+pub fn cell_key(sig: &str, foes: &[i32; 2]) -> String { format!("{sig}|{}{}", area(foes[0]), area(foes[1])) }
 
 #[derive(Clone)]
 struct Entry { s: Snap, acts: Vec<Act>, recs: Vec<Rec>, g: usize, left: usize, sig: String, hero: i32, foes: [i32; 2], gone: u8, j: i64 }

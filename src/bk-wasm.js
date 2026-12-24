@@ -55,7 +55,7 @@ function init(bytes) {
     key(code) { W.bk_key(this._h, code); }
     step() { W.bk_step(this._h); }
     run(cycles) {
-      // Подменённый step (счётчик вызовов в bot/rules.js) - идём по шагу из JS.
+      // Подменённый step (счётчик вызовов цикла игры) - идём по шагу из JS.
       // Пищалка тогда слышна сразу после своего шага, как в BK.
       if (Object.prototype.hasOwnProperty.call(this, 'step')) {
         const end = this.cycles + cycles;
