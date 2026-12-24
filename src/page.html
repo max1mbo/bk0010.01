@@ -168,8 +168,10 @@ function describe() {
 }
 
 // ---- адрес: #play/игра/уровень/человечки, #watch, #watch/набор/уровень, #levels, #classic; пусто - заставка ----
+// В конце - картинка: /hd или /bk (родная БК), на заставке - просто #hd или #bk.
 // Ссылку можно передать: откроется то же место. Новый режим или набор - шаг в истории («Назад»), уровень внутри - замена.
-function route() {
+function route() { const at = place(), pic = save.hd ? 'hd' : 'bk'; return at ? `${at}/${pic}` : `#${pic}`; }
+function place() {
   if (mode === 'watch') return `#watch/${watch.set}/${watch.level}`;
   if (mode === 'kid') return `#play/${save.game}/${save.level}/${save.enemies}`;
   if (mode === 'classic') return '#classic';
@@ -180,13 +182,15 @@ function route() {
 let routing = false;
 function mark() {
   const h = route(); if (h === location.hash) return;
-  const kind = x => x.split('/').slice(0, 2).join('/'), u = location.pathname + location.search + h;
+  const kind = x => x.replace(/^#(hd|bk)$/, '').replace(/\/(hd|bk)$/, '').split('/').slice(0, 2).join('/'), u = location.pathname + location.search + h;
   try { if (routing || kind(h) === kind(location.hash)) history.replaceState(null, '', u); else history.pushState(null, '', u); } catch { /* file:// и т. п. */ }
 }
 function follow(h) {
   routing = true;
   try {
-    const [k, a, b, c] = decodeURIComponent(h.replace(/^#/, '')).split('/');
+    const parts = decodeURIComponent(h.replace(/^#/, '')).split('/'), pic = parts.find(x => x === 'hd' || x === 'bk');
+    if (pic) { save.hd = pic === 'hd'; store(); }
+    const [k, a, b, c] = parts.filter(x => x !== 'hd' && x !== 'bk');
     if (k === 'play' && GAMES[a]) {
       save.game = a; save.level = Math.max(1, Math.min(GAMES[a].levels, +b || 1));
       if (['sleep', 'walk', 'smart'].includes(c)) save.enemies = c;
@@ -197,7 +201,11 @@ function follow(h) {
     else boot('title');
   } finally { routing = false; }
 }
-addEventListener('hashchange', () => follow(location.hash));
+// сменилась только картинка (/hd <-> /bk) - переключить её, не начиная уровень заново
+addEventListener('hashchange', () => {
+  const h = location.hash, pic = h.match(/(?:^#|\/)(hd|bk)$/)?.[1], rest = h.replace(/^#(hd|bk)$/, '').replace(/\/(hd|bk)$/, '');
+  if (pic && rest === place()) { save.hd = pic === 'hd'; hdUntil = performance.now() + 900; store(); describe(); } else follow(h);
+});
 function message(title, text, btn, then) {
   paused = true; input.clear(); $('msg').hidden = false;
   $('msg').querySelector('h2').textContent = title; $('msg').querySelector('p').textContent = text;
