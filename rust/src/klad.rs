@@ -44,7 +44,37 @@ pub const THROUGH: u16 = 0o2000;
 pub const FALLING: u16 = 8;
 pub const HERO_STATE: usize = 0o14420;
 
-pub fn levels(game: &str) -> u32 { match game { "klad1" | "klad1b" | "klad2" | "klad3" => 20, _ => 0 } }
+const BUILTIN: [&str; 4] = ["klad1", "klad1b", "klad2", "klad3"];
+pub fn levels(game: &str) -> u32 { if BUILTIN.contains(&game) { 20 } else { set_levels(game).map_or(0, |v| v.len() as u32) } }
+
+// Свои наборы (docs/editor.md): data/mazes/*.json - игры на движке klad1; реестр на весь процесс.
+fn sets() -> &'static std::sync::RwLock<HashMap<String, Vec<crate::maze::Level>>> {
+    static S: std::sync::OnceLock<std::sync::RwLock<HashMap<String, Vec<crate::maze::Level>>>> = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+/// Все наборы из <root>/data/mazes/*.json (корень проекта: roms/ бывает ссылкой в другую копию).
+pub fn load_sets(root: &str) {
+    let Ok(rd) = std::fs::read_dir(format!("{root}/data/mazes")) else { return };
+    let mut files: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    for f in files {
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+        add_set(&v).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+    }
+}
+pub fn set_levels(game: &str) -> Option<Vec<crate::maze::Level>> { sets().read().unwrap().get(game).cloned() }
+/// Набор { id, title, author, engine: "klad1", levels: [{ map, hero, foes, doors }] }; id - латиница, цифры, _; не встроенная игра.
+pub fn add_set(v: &serde_json::Value) -> Result<(), String> {
+    let id = v["id"].as_str().ok_or("id")?;
+    if id.is_empty() || id.len() > 40 || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') { return Err(format!("id «{id}»: латиница, цифры, _")); }
+    if BUILTIN.contains(&id) { return Err(format!("id «{id}» - встроенная игра")); }
+    if v["engine"].as_str() != Some("klad1") { return Err("engine: klad1".into()); }
+    let ls = v["levels"].as_array().ok_or("levels")?;
+    if ls.is_empty() || ls.len() > 20 { return Err("залов 1-20".into()); }
+    let levels = ls.iter().enumerate().map(|(i, x)| crate::maze::Level::from_json(x).map_err(|e| format!("зал {}: {e}", i + 1))).collect::<Result<Vec<_>, _>>()?;
+    sets().write().unwrap().insert(id.to_string(), levels);
+    Ok(())
+}
 
 #[inline] pub fn w(b: &Bk, a: usize) -> u16 { b.mem[a] as u16 | (b.mem[a + 1] as u16) << 8 }
 #[inline] pub fn ww(b: &mut Bk, a: usize, v: u16) { b.mem[a] = v as u8; b.mem[a + 1] = (v >> 8) as u8; }
@@ -100,14 +130,18 @@ fn clear_cells(b: &mut Bk, t: Vec<(u32, Vec<usize>)>) {
 }
 pub fn start(roms: &Roms, game: &str, level: u32, speed: u8, sleep: bool) -> Bk { start_all(roms, game, level, speed, sleep, false) }
 pub fn start_all(roms: &Roms, game: &str, level: u32, speed: u8, sleep: bool, all: bool) -> Bk {
-    let mut b = Bk::boot(&roms.monitor, &roms.games[game]);
+    let set = set_levels(game);
+    let mut b = Bk::boot(&roms.monitor, &roms.games[if set.is_some() { "klad1" } else { game }]);
     let sec10 = |b: &mut Bk, tenths: u64| b.run(CPU_HZ * tenths / 10);
     let press = |b: &mut Bk, code: u8| { b.key(code); b.key_down = true; b.run(CPU_HZ / 10); b.key_down = false; };
     sec10(&mut b, 30); press(&mut b, key::ENTER); sec10(&mut b, 15);
+    if let Some(ls) = &set { for (n, lv) in ls.iter().enumerate() { crate::maze::install(&mut b, n as u32 + 1, lv); } }
     if sleep { sleep_enemies(&mut b); }
-    put_levels(&mut b, game);
-    clear_cells(&mut b, mapfix(game));
-    if all { clear_cells(&mut b, unreachable(game)); }
+    if set.is_none() {   // поправки исходных игр - только им
+        put_levels(&mut b, game);
+        clear_cells(&mut b, mapfix(game));
+        if all { clear_cells(&mut b, unreachable(game)); }
+    }
     press(&mut b, 48 + speed); sec10(&mut b, 10);
     if sleep || level != 1 { jump(&mut b, level); }
     b

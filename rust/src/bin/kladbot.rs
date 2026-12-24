@@ -109,6 +109,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let root = std::env::var("BK_ROOT").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/..").into());
     let root = std::fs::canonicalize(&root).unwrap().to_string_lossy().into_owned();
+    klad::load_sets(&root);
     let cx = Ctx { roms: Arc::new(Roms::load(&format!("{root}/roms"))), root };
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
     match cmd {

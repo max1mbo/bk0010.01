@@ -5,6 +5,8 @@ const K = require('../src/klad.js'), Bot = require('../src/klad-bot.js');
 const rom = f => fs.readFileSync(`${__dirname}/../roms/${f}`);
 const roms = { monitor: rom('monitor.rom'), klad1: rom('klad1.bin'), klad1b: rom('klad1b.bin'), klad2: rom('klad2.bin'), klad3: rom('klad3.bin') };
 const PLANS = JSON.parse(fs.readFileSync(`${__dirname}/../src/klad-plans.json`, 'utf8'));
+// предзагруженные наборы (data/mazes) - игры на движке klad1
+for (const f of fs.readdirSync(`${__dirname}/../data/mazes`).filter(f => f.endsWith('.json'))) K.addSet(JSON.parse(fs.readFileSync(`${__dirname}/../data/mazes/${f}`, 'utf8')));
 const MOVES = [null, 'right', 'left', 'up', 'down', 'lat', 'rus'];
 
 for (const [set, plans] of Object.entries(PLANS)) for (const [n, plan] of Object.entries(plans)) test(`план ${set} ${n} проходит уровень`, () => {

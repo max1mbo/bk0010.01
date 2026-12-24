@@ -23,6 +23,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     if a.len() < 3 { eprintln!("reach набор уровень --goal \"r,c ...\" [--from план.json N] [--rows a-b] [--cols c-d] [--timing] [--nw 12] [--max N] [--sec S]"); std::process::exit(2); }
     let root = std::env::var("BK_ROOT").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/..").into());
+    klad::load_sets(&root);
     let roms = Arc::new(Roms::load(&format!("{root}/roms")));
     let (set, level) = (a[1].clone(), a[2].parse::<u32>().unwrap());
     let (game, m) = set.split_once('-').unwrap_or((&set, "sleep"));

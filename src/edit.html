@@ -90,6 +90,7 @@ kbd { color: var(--y); font: inherit; }
 const ROMS64 = /*ROMS*/{};
 const ROMS = Object.fromEntries(Object.entries(ROMS64).map(([k, s]) => [k, Uint8Array.from(atob(s), c => c.charCodeAt(0))]));
 const $ = id => document.getElementById(id), K = Klad, STORE = 'klad-mazes';
+const PRE = []; for (const set of /*MAZES*/[]) try { K.addSet(set); PRE.push(set.id); } catch (e) { console.warn('набор', set?.id, e.message); }
 const VW = 1024, Y0 = 114, CW = 32, CH = 24;               // логические единицы картинки HD (src/hd.js)
 const TOOLS = [
   { t: 0, ru: 'пусто', en: 'empty', c: '#000' }, { t: 12, ru: 'кирпич', en: 'brick', c: '#b5582e' }, { t: 11, ru: 'стена', en: 'wall', c: '#3fb98a' },
@@ -226,7 +227,7 @@ $('dupLevel').onclick = () => { set().levels.splice(db.lvl + 1, 0, JSON.parse(JS
 $('delLevel').onclick = () => { if (confirm(L(`Удалить зал ${db.lvl + 1}?`, `Delete hall ${db.lvl + 1}?`))) { set().levels.splice(db.lvl, 1); persist(); load(); } };
 const move = d => { const a = set().levels, j = db.lvl + d; [a[db.lvl], a[j]] = [a[j], a[db.lvl]]; db.lvl = j; persist(); load(); };
 $('upLevel').onclick = () => move(-1); $('downLevel').onclick = () => move(1);
-$('origGame').replaceChildren(...['klad1', 'klad1b'].map(g => new Option(L(K.GAMES[g].title, K.GAMES[g].en), g)));
+$('origGame').replaceChildren(...['klad1', 'klad1b', ...PRE].map(g => new Option(L(K.GAMES[g].title, K.GAMES[g].en), g)));
 $('openOrig').onclick = () => {
   const g = $('origGame').value, n = Math.max(1, Math.min(20, +$('origLevel').value || 1));
   const x = K.readLevel(K.start(ROMS, g, { level: 1, speed: 1 }), n);

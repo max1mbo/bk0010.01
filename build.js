@@ -14,12 +14,14 @@ const bkw = () => `${r('src/bk.js')}\n${r('src/bk-wasm.js')}\n(function (root) {
     root.BK = root.BKW.init(b); console.log('БК: ядро wasm');
   } catch (e) { console.warn('БК: wasm не поднялся, ядро JS', e); }
 })(this);`;
+// Предзагруженные наборы залов (docs/editor.md): data/mazes/*.json - как их скачивает редактор.
+const MAZES = () => JSON.stringify(fs.readdirSync(`${__dirname}/data/mazes`).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(r(`data/mazes/${f}`))));
 const out = (f, html) => { fs.mkdirSync(`${__dirname}/dist/${f}`.replace(/\/[^/]*$/, ''), { recursive: true }); fs.writeFileSync(`${__dirname}/dist/${f}`, html); console.log(f, html.length, 'байт'); };
 out('klad/index.html', inline('src/page.html', {
-  '/*I18N*/': r('src/i18n.js'), '/*TOUCH*/': r('src/touch.js'), '/*BK*/': bkw(), '/*AUDIO*/': r('src/bkaudio.js'), '/*KLAD*/': r('src/klad.js'), '/*KLADAI*/': r('src/klad-ai.js'), '/*HD*/': r('src/hd.js'), '/*PLANS*/{}': r('src/klad-plans.json').toString().trim(),
+  '/*I18N*/': r('src/i18n.js'), '/*TOUCH*/': r('src/touch.js'), '/*BK*/': bkw(), '/*AUDIO*/': r('src/bkaudio.js'), '/*KLAD*/': r('src/klad.js'), '/*KLADAI*/': r('src/klad-ai.js'), '/*HD*/': r('src/hd.js'), '/*PLANS*/{}': r('src/klad-plans.json').toString().trim(), '/*MAZES*/[]': MAZES(),
   '/*ROMS*/{}': b64({ monitor: 'monitor.rom', klad1: 'klad1.bin', klad1b: 'klad1b.bin', klad2: 'klad2.bin', klad3: 'klad3.bin' }) }));
 out('klad/edit/index.html', inline('src/edit.html', {
-  '/*I18N*/': r('src/i18n.js'), '/*BK*/': bkw(), '/*KLAD*/': r('src/klad.js'), '/*HD*/': r('src/hd.js'),
+  '/*I18N*/': r('src/i18n.js'), '/*BK*/': bkw(), '/*KLAD*/': r('src/klad.js'), '/*HD*/': r('src/hd.js'), '/*MAZES*/[]': MAZES(),
   '/*ROMS*/{}': b64({ monitor: 'monitor.rom', klad1: 'klad1.bin', klad1b: 'klad1b.bin' }) }));
 out('tetris/index.html', inline('src/tetris.html', {
   '/*I18N*/': r('src/i18n.js'), '/*TOUCH*/': r('src/touch.js'), '/*BK*/': bkw(), '/*AUDIO*/': r('src/bkaudio.js'), '/*TETRIS*/': r('src/tetris.js'), '/*VIEW*/': r('src/tetris-view.js'),

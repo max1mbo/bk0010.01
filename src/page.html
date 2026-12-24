@@ -108,7 +108,8 @@ const ROMS = Object.fromEntries(Object.entries(ROMS64).map(([k, s]) => [k, Uint8
 const PLANS = /*PLANS*/{};
 const $ = id => document.getElementById(id), { GAMES, LESSONS, T } = Klad;
 const gt = id => L(GAMES[id].title, GAMES[id].en);   // название набора на языке страницы
-// Свои наборы из редактора (edit/) - localStorage «klad-mazes»; ?set=id&level=n - сразу играть этот зал.
+// Предзагруженные наборы (data/mazes) и свои из редактора (edit/) - localStorage «klad-mazes»; ?set=id&level=n - сразу играть этот зал.
+for (const set of /*MAZES*/[]) try { Klad.addSet(set); } catch (e) { console.warn('набор', set?.id, e.message); }
 try { for (const set of JSON.parse(localStorage.getItem('klad-mazes') || '{}').sets || []) try { Klad.addSet(set); } catch (e) { console.warn('набор', set?.id, e.message); } } catch {}
 const WANT = new URLSearchParams(location.search);
 if (location.protocol.startsWith('http')) $('home').hidden = false;
