@@ -84,3 +84,39 @@ test('после своего зала игра переходит на след
   go(b, 'right', 20, 3); go(b, 'up', 1, 3); leave(b);
   assert.equal(K.level(b), 2);
 });
+
+// Набор (docs/editor.md, раздел 4): упаковка карты, загрузка как игры.
+const unpackRows = rows => rows.flatMap(row => [...row].map(ch => ({ ' ': 0, E: 1, $: 4, H: 8, '#': 11, '%': 12, D: 10, K: 6 })[ch] ?? 0));
+test('карта: упаковка и распаковка - туда и обратно, как в памяти игры', () => {
+  const b = K.start(roms, 'klad1', { level: 1, speed: 1, fix: false });
+  const raw = Buffer.from(b.mem.slice(K.A.MAPS + 6 * 352, K.A.MAPS + 7 * 352)).toString('hex');
+  const cells = K.unpackMap(raw);
+  assert.equal(cells.length, 704);
+  assert.equal(K.packMap(cells), raw);
+  assert.throws(() => K.unpackMap(raw.slice(2)), /704/);
+});
+
+const levelOf = (marks, cols, hero, foes, doors = []) => ({ map: K.packMap(unpackRows(hall(marks, cols))), hero, foes, doors });
+const SET = { id: 'test-set', title: 'Проба', author: 'тест', engine: 'klad1', levels: [
+  levelOf({ '0,3': 'E', '5,10': '$' }, { 3: [1, 20, 'H'] }, [20, 2], [[1, 20]]),
+  levelOf({ '0,3': 'E' }, { 3: [1, 20, 'H'] }, [20, 7], []),
+] };
+test('набор запускается как игра: зал за залом, старт и человечки по записи', () => {
+  K.addSet(SET);
+  assert.equal(K.GAMES['test-set'].levels, 2);
+  const b = K.start(roms, 'test-set', { level: 1, speed: 1 }); sec(b, 0.5);
+  assert.deepEqual(K.hero(b), [20, 2]);
+  assert.equal(typeAt(b, 5, 10), K.T.chest);
+  assert.deepEqual(cellOf(w(b, K.A.E1)), [1, 20]); assert.equal(w(b, K.A.E2), 0);
+  assert.equal(typeAt(b, 1, 20), 2, 'метка старта человечка 1');
+  go(b, 'right', 20, 3); go(b, 'up', 1, 3); leave(b);
+  sec(b, 1); assert.deepEqual(K.hero(b), [20, 7]);
+  assert.equal(w(b, K.A.E1), 0); assert.equal(w(b, K.A.E2), 0);
+});
+test('поправки исходного «Клада» к своему набору на том же движке не применяются', () => {
+  const chests = Object.fromEntries([10, 11, 12, 13].map(c => [`14,${c}`, '$']));
+  const levels = Array.from({ length: 16 }, (_, i) => i === 15 ? levelOf({ ...chests, '0,3': 'E' }, { 3: [1, 20, 'H'] }, [20, 2], []) : SET.levels[1]);
+  K.addSet({ ...SET, id: 'test-16', levels });
+  const b = K.start(roms, 'test-16', { level: 16, speed: 1, sleep: true, all: true });
+  assert.deepEqual([10, 11, 12, 13].map(c => typeAt(b, 14, c)), [4, 4, 4, 4]);
+});

@@ -128,23 +128,47 @@ const ww = (bk, a, v) => { bk.mem[a] = v; bk.mem[a + 1] = v >> 8; };
 const cellPtr = (r, c) => A.MAP + (r * 32 + c) * 2;
 const cellX = (r, c) => r * 512 + c * 2;
 
-// Записать карту на место уровня n (с нуля): упакованные клетки и запись уровня.
+// Карта: 704 типа клеток <-> 352 байта в hex (по ниблу на клетку, чётная - младший), как в памяти игры.
+function packMap(cells) {
+  if (cells.length !== 704 || cells.some(t => !(t >= 0 && t <= 14))) throw new Error('карта: 704 клетки типов 0-14');
+  return Array.from({ length: 352 }, (_, i) => (cells[2 * i] | cells[2 * i + 1] << 4).toString(16).padStart(2, '0')).join('');
+}
+function unpackMap(hex) {
+  if (typeof hex !== 'string' || !/^[0-9a-f]{704}$/.test(hex)) throw new Error('карта: 704 шестнадцатеричных знака');
+  return Array.from({ length: 704 }, (_, i) => { const x = parseInt(hex.substr((i >> 1) * 2, 2), 16); return i & 1 ? x >> 4 : x & 15; });
+}
+const inMap = rc => Array.isArray(rc) && rc.length === 2 && Number.isInteger(rc[0]) && Number.isInteger(rc[1]) && rc[0] >= 0 && rc[0] < 22 && rc[1] >= 0 && rc[1] < 32;
+// Зал на место уровня n (с нуля): упакованная карта и запись - двери, герой, человечки (нет - адрес 0, как в оригинале).
+// markers - метки 2 и 3 на клетках старта человечков, как у оригинальных залов.
+function installLevel(bk, n, { cells, hero, foes = [], doors = [] }, markers = true) {
+  if (!(n >= 0 && n < 20) || !inMap(hero) || foes.length > 2 || doors.length > 2 || ![...foes, ...doors].every(inMap)) throw new Error('зал ' + (n + 1));
+  cells = cells.slice();
+  if (markers) foes.forEach(([r, c], j) => { if (cells[r * 32 + c] === 0) cells[r * 32 + c] = 2 + j; });
+  const map = A.MAPS + n * 352, rec = A.REC0 + n * 20, hex = packMap(cells);
+  for (let i = 0; i < 352; i++) bk.mem[map + i] = parseInt(hex.substr(2 * i, 2), 16);
+  const d = i => cellPtr(...(doors[i] || [0, 0])), f = i => foes[i] ? [cellPtr(...foes[i]), cellX(...foes[i])] : [0, 0];
+  [0, map, d(0), d(1), cellPtr(...hero), cellX(...hero), ...f(0), ...f(1)].forEach((v, i) => ww(bk, rec + i * 2, v));
+}
+// Зал из текста (P - герой, M и N - человечки, D - дверь, O - открытая дверь) - учебные уровни и опыты.
 function installMap(bk, n, rows) {
-  const cells = [], doors = []; let hero; const enemy = [[0, 0], [0, 0]];
+  const cells = [], doors = []; let hero; const foes = [];
   rows.forEach((row, r) => {
     if (row.length !== 32) throw new Error(`Карта ${n + 1}, строка ${r}: длина ${row.length}`);
     [...row].forEach((ch, c) => {
-      if (ch === 'P') hero = [r, c]; else if (ch === 'M') enemy[0] = [r, c]; else if (ch === 'N') enemy[1] = [r, c];
+      if (ch === 'P') hero = [r, c]; else if (ch === 'M') foes[0] = [r, c]; else if (ch === 'N') foes[1] = [r, c];
       if (ch === 'D' || ch === 'O') doors.push([r, c]);
       cells.push(CH[ch] ?? 0);
     });
   });
-  if (cells.length !== 704 || doors.length > 2 || !hero) throw new Error('Карта ' + (n + 1));
-  const map = A.MAPS + n * 352, rec = A.REC0 + n * 20;
-  for (let i = 0; i < 352; i++) bk.mem[map + i] = cells[2 * i] | cells[2 * i + 1] << 4;
-  const d = i => cellPtr(...(doors[i] || [0, 0]));
-  [0, map, d(0), d(1), cellPtr(...hero), cellX(...hero), cellPtr(...enemy[0]), cellX(...enemy[0]),
-    cellPtr(...enemy[1]), cellX(...enemy[1])].forEach((v, i) => ww(bk, rec + i * 2, v));
+  if (cells.length !== 704 || !hero) throw new Error('Карта ' + (n + 1));
+  installLevel(bk, n, { cells, hero, foes: foes.filter(Boolean), doors }, false);
+}
+// Свой набор (docs/editor.md): { id, title, author, engine, levels: [{ map, hero, foes, doors }] } - пункт в выборе игры.
+function addSet(set) {
+  if (!set || typeof set.id !== 'string' || !GAMES[set.engine] || GAMES[set.engine].set || !Array.isArray(set.levels) || !(set.levels.length >= 1 && set.levels.length <= 20)) throw new Error('набор');
+  const levels = set.levels.map(lv => ({ cells: unpackMap(lv.map), hero: lv.hero, foes: lv.foes || [], doors: lv.doors || [] }));
+  GAMES[set.id] = { rom: GAMES[set.engine].rom, title: String(set.title || set.id), en: String(set.en || set.title || set.id), levels: levels.length, next: null, set: levels };
+  return GAMES[set.id];
 }
 const installLessons = bk => LESSONS.forEach((les, n) => installMap(bk, n, les.map));
 
@@ -175,11 +199,13 @@ const MAPFIX = {"klad1b": {"4": [[2, 18], [3, 17]]}};
 // Записи уровней у сборок совпадают - меняется только карта. Одна строка JSON, Rust читает её же.
 const LEVELS = {"klad1b": {"7": "bb200000000000b0b1000000000003bbbb000000000000a0b8000000000000bbbb787777777777b7bb777777777787bbbb4844444444444445444444444484bbbb7877777777777777777777777787bbbb4800000000000000000000000084bbbb48bbddbdbbddbdbbddbddbbbbd84bbbb48ebeeeeebeeeeebeeeeebbbbe84bbbb48ebbbebebbbebebbbebebbbbe84bbbb48ebbbebebbbbbebbbbbebbbbe84bbbb48ebbbebebeeeeebbbbbebbbbe84bbbb48ebeeeebbbbebebbbbbebbbbe84bbbb48ebeeeeebbbebebbbebebbbbe84bbbb48ebbbebebeeeeebeeeeebbbbe84bbbb48ebbbebbbeebebbeebeebbbbe84bbbb48bbbbbbbbbbbbbbbbbbbbbbbb84bbbb4844444444444446444444444484bbbb0808080808080808080808080808bbbb8080808080808080808080808080bbbb0808080808080808080808080808bbbb8080808080808080808080808080bbbbccccccccccccccccccccccccccccbb"}};
 function putLevels(bk, id) {
+  if (GAMES[id].set) return;
   for (const [n, hex] of Object.entries(LEVELS[GAMES[id].rom] || {}))
     for (let i = 0; i < 352; i++) bk.mem[A.MAPS + (n - 1) * 352 + i] = parseInt(hex.substr(2 * i, 2), 16);
 }
 // Клетки из таблицы (игра -> уровень -> [ряд, столбец]) - пустые в упакованной карте, пока уровень не развёрнут.
 function clearCells(bk, id, table) {
+  if (GAMES[id].set) return;
   for (const [n, cells] of Object.entries(table[GAMES[id].rom] || {})) for (const [r, c] of cells) {
     const i = r * 32 + c, at = A.MAPS + (n - 1) * 352 + (i >> 1);
     bk.mem[at] &= i & 1 ? 0x0f : 0xf0;
@@ -193,6 +219,7 @@ function start(roms, id, { level = 1, speed = 4, sleep = false, all = false, fix
   const press = (code) => { bk.key(code); bk.keyDown = true; sec(0.1); bk.keyDown = false; };
   sec(3); press(BK.KEY.enter); sec(1.5);
   if (id === 'school') installLessons(bk);
+  if (GAMES[id].set) GAMES[id].set.forEach((lv, n) => installLevel(bk, n, lv));
   for (const [n, rows] of Object.entries(maps)) installMap(bk, n - 1, rows);
   if (id === 'school' || sleep) sleepEnemies(bk);
   if (fix) { putLevels(bk, id); clearCells(bk, id, MAPFIX); }
@@ -226,6 +253,6 @@ function find(bk, type) {
   for (let i = 0; i < 704; i++) if (bk.mem[A.MAP + i * 2] === type) out.push([i >> 5, i & 31]);
   return out;
 }
-const Klad = { A, T, GAMES, LESSONS, UNREACHABLE, MAPFIX, LEVELS, start, jump, level, lives, setLives, hero, find, canClimb, installMap, quietKeys };
+const Klad = { A, T, GAMES, LESSONS, UNREACHABLE, MAPFIX, LEVELS, start, jump, level, lives, setLives, hero, find, canClimb, installMap, installLevel, packMap, unpackMap, addSet, quietKeys };
 if (typeof module !== 'undefined') module.exports = Klad; else root.Klad = Klad;
 })(this);
