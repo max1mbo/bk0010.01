@@ -170,8 +170,9 @@ function readLevel(bk, n) {
   return { map, hero: at(8), foes: [at(12), at(16)].filter(Boolean), doors: [at(4), at(6)].filter(Boolean) };
 }
 // Свой набор (docs/editor.md): { id, title, author, engine, levels: [{ map, hero, foes, doors }] } - пункт в выборе игры.
+// id - латиница, цифры и _ (дефис разделяет набор и режим в именах планов); встроенные игры не перезаписываются.
 function addSet(set) {
-  if (!set || typeof set.id !== 'string' || !GAMES[set.engine] || GAMES[set.engine].set || !Array.isArray(set.levels) || !(set.levels.length >= 1 && set.levels.length <= 20)) throw new Error('набор');
+  if (!set || typeof set.id !== 'string' || !/^[a-z0-9_]{1,40}$/.test(set.id) || GAMES[set.id] && !GAMES[set.id].set || !GAMES[set.engine] || GAMES[set.engine].set || !Array.isArray(set.levels) || !(set.levels.length >= 1 && set.levels.length <= 20)) throw new Error('набор');
   const levels = set.levels.map(lv => ({ cells: unpackMap(lv.map), hero: lv.hero, foes: lv.foes || [], doors: lv.doors || [] }));
   GAMES[set.id] = { rom: GAMES[set.engine].rom, title: String(set.title || set.id), en: String(set.en || set.title || set.id), levels: levels.length, next: null, set: levels };
   return GAMES[set.id];

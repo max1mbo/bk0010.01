@@ -60,6 +60,7 @@ kbd { font: inherit; color: var(--y); }
         <button id="openLevels" data-en="Levels and settings">Уровни и настройки</button>
         <button id="classic" data-en="As in 1987">Как в 1987</button>
         <button id="watch" data-en="Watch the bot">Смотреть</button>
+        <a href="edit/" style="font:inherit;color:inherit;background:#101810;border:2px solid #3a5a3a;border-radius:6px;padding:7px 14px;text-decoration:none" data-en="Maze editor">Редактор</a>
         <a id="home" href="../" hidden style="font:inherit;color:inherit;background:#101810;border:2px solid #3a5a3a;border-radius:6px;padding:7px 14px;text-decoration:none" data-en="All games">Все игры</a>
       </div>
     </div>
@@ -107,6 +108,9 @@ const ROMS = Object.fromEntries(Object.entries(ROMS64).map(([k, s]) => [k, Uint8
 const PLANS = /*PLANS*/{};
 const $ = id => document.getElementById(id), { GAMES, LESSONS, T } = Klad;
 const gt = id => L(GAMES[id].title, GAMES[id].en);   // название набора на языке страницы
+// Свои наборы из редактора (edit/) - localStorage «klad-mazes»; ?set=id&level=n - сразу играть этот зал.
+try { for (const set of JSON.parse(localStorage.getItem('klad-mazes') || '{}').sets || []) try { Klad.addSet(set); } catch (e) { console.warn('набор', set?.id, e.message); } } catch {}
+const WANT = new URLSearchParams(location.search);
 if (location.protocol.startsWith('http')) $('home').hidden = false;
 Touch.setup({ ar: 1.484, layouts: {
   kid: { pad: 8, buttons: [[{ label: '◀ огонь', en: '◀ fire', code: 'KeyZ' }, { label: 'огонь ▶', en: 'fire ▶', code: 'KeyX' }], [{ label: 'Огонь', en: 'Fire', code: 'Space', cls: 'big' }]] },
@@ -123,6 +127,7 @@ try {
   delete save.sleep;
 } catch {}
 if (!GAMES[save.game]) save = { ...DEF };
+if (GAMES[WANT.get('set')]) { save.game = WANT.get('set'); save.level = Math.max(1, Math.min(GAMES[save.game].levels, +WANT.get('level') || 1)); }
 const store = () => { try { localStorage.setItem('klad', JSON.stringify(save)); } catch {} };
 
 // ---- состояние ----
@@ -280,11 +285,12 @@ function rules() {
   } else if (n === last && onExit && Klad.lives(bk) === 0 && !won) { (save.done[save.game] ||= [])[n - 1] = 1; finish(); }
 }
 function finish() {
-  won = true; const school = save.game === 'school', next = GAMES[save.game].next;
+  won = true; const school = save.game === 'school', own = !!GAMES[save.game].set, next = GAMES[save.game].next;
   if (next) { save.game = next; save.level = 1; } else save.level = 1;
   store();
   message(school ? L('Молодец!', 'Well done!') : L('Победа!', 'Victory!'),
     school ? L('Ты всему научилась. Теперь - настоящий «Клад»!', 'You have learned it all. Now for the real Klad!')
+      : own ? L(`Набор «${gt(save.game)}» пройден!`, `The set «${gt(save.game)}» is done!`)
       : next ? L(`Все 20 лабиринтов пройдены! Дальше - «${gt(next)}».`, `All 20 mazes done! Next: ${gt(next)}.`) : L('Ты прошла все 80 лабиринтов!', 'You have finished all 80 mazes!'),
     L('Дальше', 'Next'), () => boot('kid'));
 }
@@ -406,7 +412,7 @@ function tick(t) {
   }
   draw(t); requestAnimationFrame(tick);
 }
-boot('title'); requestAnimationFrame(tick);
+boot(GAMES[WANT.get('set')] ? 'kid' : 'title'); requestAnimationFrame(tick);
 </script>
 </body>
 </html>

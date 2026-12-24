@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-en="Klad: maze editor">Клад: редактор лабиринтов</title>
+<style>
+:root { --g: #00e000; --r: #ff5040; --y: #ffd830; --ink: #e8f0e0; --line: #3a5a3a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: #000; color: var(--ink); font: 15px/1.35 "PT Mono", Menlo, Consolas, monospace; }
+#app { display: grid; grid-template-columns: 170px minmax(0, 1fr) 300px; gap: 12px; padding: 12px; min-height: 100vh; }
+h2 { margin: 0 0 6px; font-size: 15px; font-weight: normal; color: var(--y); }
+button, select, input { font: inherit; color: var(--ink); background: #101810; border: 2px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+button { cursor: pointer; } button:hover:not(:disabled) { border-color: var(--g); } button:disabled { opacity: .35; cursor: default; }
+button[aria-pressed=true] { background: var(--g); border-color: var(--g); color: #001800; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--y); outline-offset: 1px; }
+#tools { display: flex; flex-direction: column; gap: 4px; }
+#tools button { display: flex; gap: 8px; align-items: center; text-align: left; padding: 3px 6px; }
+#tools i { width: 18px; height: 18px; border-radius: 3px; flex: none; border: 1px solid #0006; }
+#stage { position: relative; width: 100%; aspect-ratio: 1.484; align-self: start; }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#over { cursor: crosshair; }
+#side { display: flex; flex-direction: column; gap: 14px; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+#levels { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+#levels button { padding: 3px 0; }
+#issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+#issues li { padding: 4px 6px; border-left: 4px solid var(--y); background: #111; cursor: pointer; }
+#issues li.err { border-color: var(--r); }
+#issues li.ok { border-color: var(--g); cursor: default; }
+label { display: grid; gap: 2px; } label input { width: 100%; }
+#status { color: #9ab; min-height: 1.4em; }
+kbd { color: var(--y); font: inherit; }
+@media (max-width: 1000px) { #app { grid-template-columns: 1fr; } #tools { flex-direction: row; flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div>
+    <h2 data-en="Brush">Кисть</h2>
+    <div id="tools"></div>
+    <p style="color:#9ab" data-en="Right button - erase. Ctrl+Z - undo.">Правая кнопка - стереть. <kbd>Ctrl+Z</kbd> - отменить.</p>
+  </div>
+  <div>
+    <div id="stage"><canvas id="hd"></canvas><canvas id="over"></canvas></div>
+    <div id="status" aria-live="polite"></div>
+  </div>
+  <div id="side">
+    <div>
+      <h2 data-en="Set">Набор</h2>
+      <div class="row"><select id="sets" style="flex:1;min-width:0"></select>
+        <button id="newSet" data-en="New">Новый</button><button id="delSet" data-en="Delete">Удалить</button></div>
+      <label><span data-en="Title">Название</span><input id="title" maxlength="60"></label>
+      <label><span data-en="Author">Автор</span><input id="author" maxlength="60"></label>
+    </div>
+    <div>
+      <h2 data-en="Halls (up to 20)">Залы (до 20)</h2>
+      <div id="levels"></div>
+      <div class="row" style="margin-top:6px">
+        <button id="addLevel" data-en="+ hall">+ зал</button><button id="dupLevel" data-en="Copy">Копия</button>
+        <button id="delLevel" data-en="Delete">Удалить</button><button id="upLevel" title="◀">◀</button><button id="downLevel" title="▶">▶</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <select id="origGame"></select><input id="origLevel" type="number" min="1" max="20" value="1" style="width:60px">
+        <button id="openOrig" data-en="Open original">Взять исходный</button>
+      </div>
+    </div>
+    <div>
+      <h2 data-en="Check">Проверка</h2>
+      <ul id="issues"></ul>
+    </div>
+    <div class="row">
+      <button id="play" data-en="Play this hall">Играть зал</button>
+      <button id="download" data-en="Download">Скачать</button>
+      <button id="upload" data-en="Load file">Загрузить</button>
+      <button id="copy" data-en="Copy JSON">Скопировать</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div class="row"><select id="skin"><option value="garden" data-en="garden">сад</option><option value="robot" data-en="robots">роботы</option></select>
+      <a href="../" style="color:var(--ink)" data-en="Back to the game">К игре</a></div>
+  </div>
+</div>
+<script>/*I18N*/</script>
+<script>/*BK*/</script>
+<script>/*KLAD*/</script>
+<script>/*HD*/</script>
+<script>
+'use strict';
+const ROMS64 = /*ROMS*/{};
+const ROMS = Object.fromEntries(Object.entries(ROMS64).map(([k, s]) => [k, Uint8Array.from(atob(s), c => c.charCodeAt(0))]));
+const $ = id => document.getElementById(id), K = Klad, STORE = 'klad-mazes';
+const VW = 1024, Y0 = 114, CW = 32, CH = 24;               // логические единицы картинки HD (src/hd.js)
+const TOOLS = [
+  { t: 0, ru: 'пусто', en: 'empty', c: '#000' }, { t: 12, ru: 'кирпич', en: 'brick', c: '#b5582e' }, { t: 11, ru: 'стена', en: 'wall', c: '#3fb98a' },
+  { t: 8, ru: 'лестница', en: 'ladder', c: '#ffb27a' }, { t: 7, ru: 'мостик', en: 'bridge', c: '#d8442c' }, { t: 13, ru: 'вода', en: 'water', c: '#2f7fd8' },
+  { t: 14, ru: 'глубокая вода', en: 'deep water', c: '#1a3f8a' }, { t: 4, ru: 'клад', en: 'treasure', c: '#ffbe46' }, { t: 5, ru: 'жизнь', en: 'life', c: '#ff7ab0' },
+  { t: 6, ru: 'ключ', en: 'key', c: '#ffe25a' }, { t: 10, ru: 'дверь', en: 'door', c: '#4a7dff' }, { t: 9, ru: 'открытая дверь', en: 'open door', c: '#9fb8ff' },
+  { t: 1, ru: 'выход', en: 'exit', c: '#40ff40' },
+  { who: 'hero', ru: 'герой', en: 'hero', c: '#fff' }, { who: 0, ru: 'человечек 1', en: 'enemy 1', c: '#a8f060' }, { who: 1, ru: 'человечек 2', en: 'enemy 2', c: '#ff9070' },
+];
+
+// ---- наборы в браузере ----
+const blank = () => {
+  const cells = new Array(704).fill(0);
+  for (let i = 0; i < 704; i++) { const r = i >> 5, c = i & 31; if (r === 0 || r === 21 || c === 0 || c === 31) cells[i] = 11; }
+  for (let r = 1; r <= 20; r++) cells[r * 32 + 29] = 8;
+  cells[29] = 1;
+  return { map: K.packMap(cells), hero: [20, 2], foes: [], doors: [] };
+};
+const newId = () => 'set_' + Date.now().toString(36);
+let db = { sets: [], cur: 0, lvl: 0, skin: 'garden' };
+try { db = { ...db, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch {}
+if (!db.sets.length) db.sets.push({ id: newId(), title: L('Мой набор', 'My set'), author: '', engine: 'klad1', levels: [blank()] });
+let saveTimer = 0;
+const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { status(L('Не сохранилось в браузере: ', 'Could not save in the browser: ') + e.message); } }, 300); };
+const set = () => db.sets[db.cur], level = () => set().levels[db.lvl];
+
+// ---- текущий зал: клетки, герой, человечки; двери записи - закрытые двери карты ----
+let lv, undo = [];
+function load() {
+  db.cur = Math.min(db.cur, db.sets.length - 1); db.lvl = Math.min(db.lvl, set().levels.length - 1);
+  const x = level(); lv = { cells: K.unpackMap(x.map), hero: x.hero.slice(), foes: x.foes.map(f => f.slice()) }; undo = []; changed(false);
+}
+function store() {
+  const doors = []; lv.cells.forEach((t, i) => { if (t === 10 && doors.length < 2) doors.push([i >> 5, i & 31]); });
+  set().levels[db.lvl] = { map: K.packMap(lv.cells), hero: lv.hero, foes: lv.foes, doors };
+  persist();
+}
+const snapshot = () => JSON.stringify(lv);
+function changed(save = true) { if (save) store(); dirty = true; side(); }
+
+// ---- предпросмотр: зал в настоящей игре (снимок, слот 2, вступление) и проверка в wasm ----
+const base = K.start(ROMS, 'klad1', { level: 1, speed: 1, sleep: true });
+const mz = BK.maze ? BK.maze.base(ROMS.monitor, ROMS.klad1) : 0;
+let view = base, issues = [], dirty = true, hover = -1, flash = [];
+function rebuild() {
+  dirty = false;
+  const b = base.clone();
+  try { K.installLevel(b, 1, { ...lv, doors: level().doors }); K.jump(b, 2); for (let i = 0; i < 300; i++) b.run(30000); view = b; } catch (e) { status(e.message); }
+  issues = mz ? BK.maze.check(mz, level()) : [{ code: 'nowasm', error: false, cells: [], text: L('проверка нужна с ядром wasm', 'checking needs the wasm core') }];
+  side();
+}
+
+// ---- рисование ----
+const hdC = $('hd'), over = $('over'), oc = over.getContext('2d'), hd = HD.create(hdC);
+function frame(t) {
+  if (dirty) rebuild();
+  const w = Math.min(2048, Math.round(hdC.clientWidth * devicePixelRatio)), h = Math.round(w / 1.484);
+  for (const c of [hdC, over]) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  hd.draw(view, t, { playing: true, id: 'edit', skin: db.skin, title: `${set().title} · ${db.lvl + 1}` });
+  const k = w / VW; oc.setTransform(1, 0, 0, 1, 0, 0); oc.clearRect(0, 0, w, h); oc.setTransform(k, 0, 0, k, 0, 0);
+  oc.strokeStyle = 'rgba(255,255,255,.07)'; oc.lineWidth = 1 / k;
+  for (let c = 0; c <= 32; c++) { oc.beginPath(); oc.moveTo(c * CW, Y0); oc.lineTo(c * CW, Y0 + 22 * CH); oc.stroke(); }
+  for (let r = 0; r <= 22; r++) { oc.beginPath(); oc.moveTo(0, Y0 + r * CH); oc.lineTo(VW, Y0 + r * CH); oc.stroke(); }
+  const box = (i, color, wd) => { oc.strokeStyle = color; oc.lineWidth = wd; oc.strokeRect((i & 31) * CW + wd / 2, Y0 + (i >> 5) * CH + wd / 2, CW - wd, CH - wd); };
+  const pulse = 0.55 + 0.45 * Math.sin(t / 160);
+  for (const it of issues) for (const i of it.cells) box(i, it.error ? `rgba(255,80,64,${pulse})` : `rgba(255,216,48,${pulse * 0.8})`, 3);
+  for (const i of flash) box(i, '#fff', 4);
+  oc.font = '700 16px "PT Mono", monospace'; oc.textAlign = 'center'; oc.textBaseline = 'middle';
+  lv.foes.forEach(([r, c], j) => { oc.fillStyle = '#000a'; oc.fillRect(c * CW + 20, Y0 + r * CH, 12, 14); oc.fillStyle = TOOLS[14 + j].c; oc.fillText(j + 1, c * CW + 26, Y0 + r * CH + 7); });
+  if (hover >= 0) box(hover, 'rgba(255,255,255,.8)', 2);
+  requestAnimationFrame(frame);
+}
+
+// ---- кисть ----
+let tool = TOOLS[1], painting = 0;
+$('tools').replaceChildren(...TOOLS.map(x => {
+  const b = document.createElement('button'), i = document.createElement('i'), s = document.createElement('span');
+  i.style.background = x.c; s.textContent = L(x.ru, x.en); b.append(i, s);
+  b.onclick = () => { tool = x; for (const o of $('tools').children) o.setAttribute('aria-pressed', o === b); };
+  b.setAttribute('aria-pressed', x === tool); return b;
+}));
+const cellAt = e => { const r = over.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * VW, y = (e.clientY - r.top) / r.width * VW - Y0;
+  const row = Math.floor(y / CH), col = Math.floor(x / CW); return row >= 0 && row < 22 && col >= 0 && col < 32 ? row * 32 + col : -1; };
+const same = (a, i) => a[0] * 32 + a[1] === i;
+function apply(i, erase, first) {
+  if (i < 0) return;
+  const r = i >> 5, c = i & 31, before = snapshot();
+  if (!erase && tool.who !== undefined) {
+    if (!first) return;
+    if (tool.who === 'hero') { if (lv.foes.some(f => same(f, i))) return; lv.hero = [r, c]; lv.cells[i] = 0; }
+    else {
+      const j = tool.who, had = lv.foes.findIndex(f => same(f, i));
+      if (same(lv.hero, i)) return;
+      if (had === j) lv.foes.splice(j, 1);                 // щелчок по своему - убрать
+      else if (had < 0) { if (j < lv.foes.length) lv.foes[j] = [r, c]; else lv.foes.push([r, c]); lv.cells[i] = 0; }
+    }
+  } else {
+    if (same(lv.hero, i) || lv.foes.some(f => same(f, i))) { if (erase) lv.foes = lv.foes.filter(f => !same(f, i)); else return; }
+    const t = erase ? 0 : tool.t; if (lv.cells[i] === t && !erase) return; lv.cells[i] = t;
+  }
+  if (snapshot() !== before) { if (first) undo.push(before); if (undo.length > 200) undo.shift(); changed(); }
+}
+over.addEventListener('contextmenu', e => e.preventDefault());
+over.addEventListener('pointerdown', e => { painting = e.button === 2 ? 2 : 1; over.setPointerCapture(e.pointerId); apply(cellAt(e), painting === 2, true); });
+over.addEventListener('pointermove', e => { hover = cellAt(e); if (painting) apply(hover, painting === 2, false); });
+over.addEventListener('pointerup', () => { painting = 0; });
+over.addEventListener('pointerleave', () => { hover = -1; });
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && undo.length && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); lv = JSON.parse(undo.pop()); changed(); } });
+
+// ---- боковая панель ----
+const status = s => { $('status').textContent = s; };
+function side() {
+  $('sets').replaceChildren(...db.sets.map((s, i) => { const o = new Option(`${s.title} (${s.levels.length})`, i); o.selected = i === db.cur; return o; }));
+  if (document.activeElement !== $('title')) $('title').value = set().title;
+  if (document.activeElement !== $('author')) $('author').value = set().author || '';
+  $('levels').replaceChildren(...set().levels.map((_, i) => { const b = document.createElement('button'); b.textContent = i + 1; b.setAttribute('aria-pressed', i === db.lvl); b.onclick = () => { db.lvl = i; persist(); load(); }; return b; }));
+  $('addLevel').disabled = $('dupLevel').disabled = set().levels.length >= 20; $('delLevel').disabled = set().levels.length <= 1;
+  $('upLevel').disabled = db.lvl === 0; $('downLevel').disabled = db.lvl === set().levels.length - 1; $('delSet').disabled = db.sets.length <= 1;
+  const list = issues.length ? issues : [{ ok: true, text: L('замечаний нет', 'no issues'), cells: [] }];
+  $('issues').replaceChildren(...list.map(it => {
+    const li = document.createElement('li'); li.className = it.ok ? 'ok' : it.error ? 'err' : '';
+    li.textContent = (it.ok || !it.error ? '' : L('ошибка: ', 'error: ')) + it.text + (it.cells.length ? ` - ${it.cells.slice(0, 4).map(i => `(${i >> 5},${i & 31})`).join(' ')}${it.cells.length > 4 ? ' …' : ''}` : '');
+    li.onclick = () => { flash = it.cells; setTimeout(() => { flash = []; }, 1200); }; return li;
+  }));
+  $('play').disabled = issues.some(i => i.error);
+}
+$('sets').onchange = e => { db.cur = +e.target.value; db.lvl = 0; persist(); load(); };
+$('newSet').onclick = () => { db.sets.push({ id: newId(), title: L('Новый набор', 'New set'), author: '', engine: 'klad1', levels: [blank()] }); db.cur = db.sets.length - 1; db.lvl = 0; persist(); load(); };
+$('delSet').onclick = () => { if (confirm(L(`Удалить набор «${set().title}»? Скачайте его сначала, если он нужен.`, `Delete the set «${set().title}»? Download it first if you need it.`))) { db.sets.splice(db.cur, 1); db.cur = 0; db.lvl = 0; persist(); load(); } };
+$('title').oninput = e => { set().title = e.target.value || L('Без названия', 'Untitled'); persist(); side(); };
+$('author').oninput = e => { set().author = e.target.value; persist(); };
+$('addLevel').onclick = () => { set().levels.splice(db.lvl + 1, 0, blank()); db.lvl++; persist(); load(); };
+$('dupLevel').onclick = () => { set().levels.splice(db.lvl + 1, 0, JSON.parse(JSON.stringify(level()))); db.lvl++; persist(); load(); };
+$('delLevel').onclick = () => { if (confirm(L(`Удалить зал ${db.lvl + 1}?`, `Delete hall ${db.lvl + 1}?`))) { set().levels.splice(db.lvl, 1); persist(); load(); } };
+const move = d => { const a = set().levels, j = db.lvl + d; [a[db.lvl], a[j]] = [a[j], a[db.lvl]]; db.lvl = j; persist(); load(); };
+$('upLevel').onclick = () => move(-1); $('downLevel').onclick = () => move(1);
+$('origGame').replaceChildren(...['klad1', 'klad1b'].map(g => new Option(L(K.GAMES[g].title, K.GAMES[g].en), g)));
+$('openOrig').onclick = () => {
+  const g = $('origGame').value, n = Math.max(1, Math.min(20, +$('origLevel').value || 1));
+  const x = K.readLevel(K.start(ROMS, g, { level: 1, speed: 1 }), n);
+  undo.push(snapshot()); set().levels[db.lvl] = x; persist(); load(); status(L(`Зал ${n} из «${K.GAMES[g].title}» - на месте зала ${db.lvl + 1}`, `Hall ${n} of «${K.GAMES[g].en}» replaced hall ${db.lvl + 1}`));
+};
+$('skin').value = db.skin; $('skin').onchange = e => { db.skin = e.target.value; persist(); };
+
+// ---- играть, скачать, загрузить, скопировать ----
+const clean = s => ({ id: s.id, title: s.title, author: s.author || '', engine: 'klad1', levels: s.levels });
+$('play').onclick = () => { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch {} open(`../?set=${encodeURIComponent(set().id)}&level=${db.lvl + 1}`, '_blank'); };
+$('download').onclick = () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(clean(set()), null, 1) + '\n'], { type: 'application/json' }));
+  a.download = `${set().id}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(clean(set()), null, 1)); status(L('Набор скопирован в буфер обмена', 'The set is copied to the clipboard')); } catch (e) { status(e.message); } };
+$('upload').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const s = JSON.parse(await f.text());
+    if (!Array.isArray(s.levels) || !s.levels.length || s.levels.length > 20) throw new Error(L('в наборе 1-20 залов', 'a set has 1-20 halls'));
+    s.levels.forEach((x, i) => { const bad = mz ? BK.maze.check(mz, x).find(it => it.code === 'format' || it.code === 'json') : null; if (bad) throw new Error(`${L('зал', 'hall')} ${i + 1}: ${bad.text}`); K.unpackMap(x.map); });
+    let id = /^[a-z0-9_]{1,40}$/.test(s.id) ? s.id : newId();
+    while (db.sets.some(o => o.id === id) || K.GAMES[id] && !K.GAMES[id].set) id = (id + '_2').slice(-40);
+    db.sets.push({ id, title: String(s.title || id).slice(0, 60), author: String(s.author || '').slice(0, 60), engine: 'klad1',
+      levels: s.levels.map(x => ({ map: x.map, hero: x.hero, foes: x.foes || [], doors: x.doors || [] })) });
+    db.cur = db.sets.length - 1; db.lvl = 0; persist(); load(); status(L(`Загружен набор «${set().title}»`, `Loaded the set «${set().title}»`));
+  } catch (err) { status(L('Файл не подошёл: ', 'The file did not fit: ') + err.message); }
+};
+I18n.onchange(() => { side(); for (const [i, b] of [...$('tools').children].entries()) b.lastChild.textContent = L(TOOLS[i].ru, TOOLS[i].en); });
+
+load(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

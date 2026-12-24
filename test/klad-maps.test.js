@@ -97,14 +97,14 @@ test('карта: упаковка и распаковка - туда и обр�
 });
 
 const levelOf = (marks, cols, hero, foes, doors = []) => ({ map: K.packMap(unpackRows(hall(marks, cols))), hero, foes, doors });
-const SET = { id: 'test-set', title: 'Проба', author: 'тест', engine: 'klad1', levels: [
+const SET = { id: 'test_set', title: 'Проба', author: 'тест', engine: 'klad1', levels: [
   levelOf({ '0,3': 'E', '5,10': '$' }, { 3: [1, 20, 'H'] }, [20, 2], [[1, 20]]),
   levelOf({ '0,3': 'E' }, { 3: [1, 20, 'H'] }, [20, 7], []),
 ] };
 test('набор запускается как игра: зал за залом, старт и человечки по записи', () => {
   K.addSet(SET);
-  assert.equal(K.GAMES['test-set'].levels, 2);
-  const b = K.start(roms, 'test-set', { level: 1, speed: 1 }); sec(b, 0.5);
+  assert.equal(K.GAMES['test_set'].levels, 2);
+  const b = K.start(roms, 'test_set', { level: 1, speed: 1 }); sec(b, 0.5);
   assert.deepEqual(K.hero(b), [20, 2]);
   assert.equal(typeAt(b, 5, 10), K.T.chest);
   assert.deepEqual(cellOf(w(b, K.A.E1)), [1, 20]); assert.equal(w(b, K.A.E2), 0);
@@ -116,7 +116,7 @@ test('набор запускается как игра: зал за залом,
 test('поправки исходного «Клада» к своему набору на том же движке не применяются', () => {
   const chests = Object.fromEntries([10, 11, 12, 13].map(c => [`14,${c}`, '$']));
   const levels = Array.from({ length: 16 }, (_, i) => i === 15 ? levelOf({ ...chests, '0,3': 'E' }, { 3: [1, 20, 'H'] }, [20, 2], []) : SET.levels[1]);
-  K.addSet({ ...SET, id: 'test-16', levels });
-  const b = K.start(roms, 'test-16', { level: 16, speed: 1, sleep: true, all: true });
+  K.addSet({ ...SET, id: 'test_16', levels });
+  const b = K.start(roms, 'test_16', { level: 16, speed: 1, sleep: true, all: true });
   assert.deepEqual([10, 11, 12, 13].map(c => typeAt(b, 14, c)), [4, 4, 4, 4]);
 });
